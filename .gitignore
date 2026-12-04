@@ -1,0 +1,7 @@
+node_modules
+dist
+.env
+*.local
+deploy/backups/*.dump
+.DS_Store
+coverage

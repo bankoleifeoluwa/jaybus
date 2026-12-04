@@ -1,0 +1,546 @@
+openapi: 3.0.3
+info:
+  title: Project Execution, Monitoring & Client Reporting API
+  version: 1.0.0
+  description: |
+    Versioned REST API. All paths are relative to `/api/v1`.
+
+    **Employee authentication** — `POST /auth/login` sets an HttpOnly `pms_session` cookie and a readable `pms_csrf`
+    cookie. Every non-GET request under the internal API must send the CSRF value in the `X-CSRF-Token` header.
+
+    **Client portal** — `POST /public/access/exchange` swaps a share-link token for an HttpOnly, SameSite=Strict
+    `pms_portal` cookie scoped to `/api/v1/public`. Non-GET portal requests must send `X-Portal-Request: 1`.
+
+    **Envelopes** — success: `{"data": ...}` (lists add `"meta": {"page","page_size","total"}`);
+    error: `{"error": {"code","message","details"}}`. Common codes: `UNAUTHORIZED` (401), `FORBIDDEN` / `CSRF_FAILED`
+    (403), `NOT_FOUND` (404 — also returned when a resource exists but is not visible to the caller), `CONFLICT` (409),
+    `VALIDATION_FAILED` / `SCHEDULE_CONFLICT` / `CIRCULAR_DEPENDENCY` (422), `RATE_LIMITED` (429).
+servers:
+  - url: /api/v1
+tags:
+  - { name: Auth }
+  - { name: Users }
+  - { name: Clients }
+  - { name: Projects }
+  - { name: Execution, description: Phases, tasks, dependencies, comments }
+  - { name: Milestones }
+  - { name: Scheduling }
+  - { name: Progress }
+  - { name: Sharing }
+  - { name: Content, description: Documents, updates, reports, expenses }
+  - { name: Monitoring, description: Dashboard, calendar, notifications, audit, settings }
+  - { name: Portal, description: External client portal (share-link session) }
+
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: pms_session }
+    csrf: { type: apiKey, in: header, name: X-CSRF-Token }
+    portal: { type: apiKey, in: cookie, name: pms_portal }
+  parameters:
+    id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+    pageSize: { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 25 } }
+  responses:
+    Error:
+      description: Error envelope
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    NoContent: { description: No content }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string, example: VALIDATION_FAILED }
+            message: { type: string }
+            details: { type: object, additionalProperties: true }
+    Meta:
+      type: object
+      properties: { page: { type: integer }, page_size: { type: integer }, total: { type: integer } }
+    Date: { type: string, format: date, example: "2026-03-01" }
+    User:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        full_name: { type: string }
+        role: { type: string, enum: [SUPER_ADMIN, PROJECT_MANAGER, STAFF] }
+        job_title: { type: string }
+        phone: { type: string }
+        is_active: { type: boolean }
+        last_login_at: { type: string, format: date-time, nullable: true }
+    UserInput:
+      type: object
+      properties:
+        email: { type: string }
+        full_name: { type: string }
+        role: { type: string, enum: [SUPER_ADMIN, PROJECT_MANAGER, STAFF] }
+        job_title: { type: string }
+        phone: { type: string }
+        is_active: { type: boolean }
+        password: { type: string, description: "10–128 chars, upper+lower+digit. Required on create; resets on update." }
+    Client:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        contact_name: { type: string }
+        contact_email: { type: string }
+        contact_phone: { type: string }
+        address: { type: string }
+        notes: { type: string }
+        is_active: { type: boolean }
+        project_count: { type: integer }
+    Project:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        reference: { type: string }
+        name: { type: string }
+        client_id: { type: string, format: uuid }
+        client_name: { type: string }
+        description: { type: string }
+        manager_id: { type: string, format: uuid, nullable: true }
+        manager_name: { type: string, nullable: true }
+        start_date: { $ref: "#/components/schemas/Date" }
+        planned_end_date: { $ref: "#/components/schemas/Date" }
+        actual_end_date: { $ref: "#/components/schemas/Date" }
+        status: { type: string, enum: [DRAFT, PLANNED, ACTIVE, ON_HOLD, DELAYED, COMPLETED, CANCELLED, ARCHIVED] }
+        priority: { type: string, enum: [LOW, NORMAL, HIGH, CRITICAL] }
+        location: { type: string }
+        budget: { type: number, description: "0 for callers without financial access" }
+        currency: { type: string, example: USD }
+        calculated_progress: { type: number }
+        progress_adjustment: { type: number }
+        published_progress: { type: number }
+        progress_calculated_at: { type: string, format: date-time, nullable: true }
+        archived_at: { type: string, format: date-time, nullable: true }
+    ProjectInput:
+      type: object
+      properties:
+        reference: { type: string, description: "Optional on create (auto PRJ-YYYY-NNNN); immutable afterwards" }
+        name: { type: string }
+        client_id: { type: string, format: uuid }
+        description: { type: string }
+        manager_id: { type: string, format: uuid, description: "Administrators only" }
+        start_date: { $ref: "#/components/schemas/Date" }
+        planned_end_date: { $ref: "#/components/schemas/Date" }
+        actual_end_date: { $ref: "#/components/schemas/Date" }
+        status: { type: string }
+        priority: { type: string }
+        location: { type: string }
+        budget: { type: number }
+        currency: { type: string }
+        member_ids: { type: array, items: { type: string, format: uuid } }
+    Phase:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string }
+        sequence: { type: integer }
+        start_date: { $ref: "#/components/schemas/Date" }
+        end_date: { $ref: "#/components/schemas/Date" }
+        weight: { type: number, minimum: 0 }
+        status: { type: string, enum: [NOT_STARTED, IN_PROGRESS, COMPLETED, ON_HOLD, CANCELLED] }
+        progress: { type: number }
+    Task:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        phase_id: { type: string, format: uuid }
+        parent_task_id: { type: string, format: uuid, nullable: true }
+        title: { type: string }
+        description: { type: string }
+        assignee_id: { type: string, format: uuid, nullable: true }
+        assignee_name: { type: string, nullable: true }
+        priority: { type: string, enum: [LOW, NORMAL, HIGH, URGENT] }
+        status: { type: string, enum: [BACKLOG, TODO, IN_PROGRESS, BLOCKED, IN_REVIEW, COMPLETED, CANCELLED] }
+        start_date: { $ref: "#/components/schemas/Date" }
+        due_date: { $ref: "#/components/schemas/Date" }
+        estimated_hours: { type: number, nullable: true }
+        actual_completion_date: { $ref: "#/components/schemas/Date" }
+        completion_pct: { type: integer, minimum: 0, maximum: 100 }
+        weight: { type: number, exclusiveMinimum: true, minimum: 0 }
+        client_visible: { type: boolean }
+        is_overdue: { type: boolean }
+    TaskInput:
+      type: object
+      description: |
+        Staff assignees may only send `status` (not CANCELLED) and `completion_pct`.
+        Date changes are validated by the scheduling engine; set `cascade` to shift dependent tasks.
+      properties:
+        phase_id: { type: string, format: uuid }
+        parent_task_id: { type: string, format: uuid }
+        clear_parent: { type: boolean }
+        title: { type: string }
+        description: { type: string }
+        assignee_id: { type: string, format: uuid }
+        clear_assignee: { type: boolean }
+        priority: { type: string }
+        status: { type: string }
+        start_date: { $ref: "#/components/schemas/Date" }
+        due_date: { $ref: "#/components/schemas/Date" }
+        estimated_hours: { type: number }
+        completion_pct: { type: integer }
+        weight: { type: number }
+        client_visible: { type: boolean }
+        cascade: { type: boolean }
+    Dependency:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        predecessor_id: { type: string, format: uuid }
+        successor_id: { type: string, format: uuid }
+        type: { type: string, enum: [FS, SS, FF, SF] }
+        lag_days: { type: integer }
+    Milestone:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        phase_id: { type: string, format: uuid, nullable: true }
+        title: { type: string }
+        description: { type: string }
+        target_date: { $ref: "#/components/schemas/Date" }
+        actual_completion_date: { $ref: "#/components/schemas/Date" }
+        status: { type: string, enum: [PENDING, IN_PROGRESS, COMPLETED, OVERDUE, AWAITING_APPROVAL, APPROVED, REJECTED] }
+        responsible_id: { type: string, format: uuid, nullable: true }
+        completion_notes: { type: string }
+        client_visible: { type: boolean }
+        requires_approval: { type: boolean }
+    ProgressView:
+      type: object
+      properties:
+        calculated_progress: { type: number }
+        adjustment: { type: number }
+        published_progress: { type: number }
+        calculated_at: { type: string, format: date-time }
+        planned_progress: { type: number }
+        planned_basis: { type: string, enum: [BASELINE, CURRENT_PLAN] }
+        schedule_variance: { type: number }
+        behind_schedule: { type: boolean }
+        forecast_end_date: { $ref: "#/components/schemas/Date" }
+        forecast_slip_days: { type: integer }
+        phases: { type: array, items: { type: object } }
+        excluded_tasks: { type: integer }
+        rules: { type: string }
+    Adjustment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        calculated_progress: { type: number }
+        adjustment: { type: number }
+        resulting_progress: { type: number }
+        reason: { type: string }
+        created_by_name: { type: string }
+        created_at: { type: string, format: date-time }
+        reversed_at: { type: string, format: date-time, nullable: true }
+    Baseline:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        version: { type: integer }
+        is_current: { type: boolean }
+        start_date: { $ref: "#/components/schemas/Date" }
+        planned_end_date: { $ref: "#/components/schemas/Date" }
+        budget: { type: number }
+        reason: { type: string }
+        approved_by_name: { type: string }
+        items: { type: array, items: { type: object } }
+    ShareLinkInput:
+      type: object
+      properties:
+        label: { type: string }
+        password: { type: string, minLength: 8 }
+        clear_password: { type: boolean }
+        expires_at: { type: string, format: date-time }
+        clear_expiry: { type: boolean }
+        can_view_overview: { type: boolean, default: true }
+        can_view_schedule: { type: boolean, default: true }
+        can_view_milestones: { type: boolean, default: true }
+        can_view_updates: { type: boolean, default: true }
+        can_view_documents: { type: boolean, default: true }
+        can_view_photos: { type: boolean, default: true }
+        can_view_reports: { type: boolean, default: true }
+        can_view_budget: { type: boolean, default: false }
+        can_approve_milestones: { type: boolean, default: false }
+        notify_email: { type: string }
+        notify_milestones: { type: boolean }
+        notify_progress: { type: boolean }
+        notify_delays: { type: boolean }
+        notify_reports: { type: boolean }
+        notify_documents: { type: boolean }
+        notify_updates: { type: boolean }
+    CreatedLink:
+      type: object
+      description: Returned once. Only an HMAC of the token is stored.
+      properties:
+        link: { type: object }
+        token: { type: string, description: "256-bit random token (base64url)" }
+        url: { type: string, example: "https://projects.example.com/share#TOKEN" }
+    Document:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        category: { type: string, enum: [CONTRACT, PROPOSAL, TECHNICAL_DOCUMENT, INVOICE, REPORT, DRAWING, PHOTOGRAPH, COMPLETION_CERTIFICATE, OTHER] }
+        title: { type: string }
+        original_filename: { type: string }
+        content_type: { type: string }
+        size_bytes: { type: integer }
+        checksum_sha256: { type: string }
+        client_visible: { type: boolean }
+        published_at: { type: string, format: date-time, nullable: true }
+        preview_url: { type: string, description: "Short-lived signed URL (images only)" }
+    SignedURL:
+      type: object
+      properties: { url: { type: string }, expires_in: { type: integer, example: 300 } }
+
+security:
+  - session: []
+    csrf: []
+
+paths:
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Sign in (rate limited per IP)
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [email, password], properties: { email: { type: string }, password: { type: string } } } } } }
+      responses: { "200": { description: Signed in; sets pms_session and pms_csrf cookies, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/User" } } } } } }, "401": { $ref: "#/components/responses/Error" }, "429": { $ref: "#/components/responses/Error" } }
+  /auth/logout:
+    post: { tags: [Auth], summary: Revoke the current session, security: [], responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /auth/refresh:
+    post: { tags: [Auth], summary: Slide session expiry and rotate CSRF token, responses: { "200": { description: Current user }, "401": { $ref: "#/components/responses/Error" } } }
+  /users/me:
+    get: { tags: [Users], summary: Current user, responses: { "200": { description: User } } }
+  /users/me/password:
+    post: { tags: [Users], summary: Change own password (revokes other sessions), requestBody: { content: { application/json: { schema: { type: object, properties: { current_password: { type: string }, new_password: { type: string } } } } } }, responses: { "204": { $ref: "#/components/responses/NoContent" }, "422": { $ref: "#/components/responses/Error" } } }
+  /users:
+    get: { tags: [Users], summary: List employees (admin, PM), parameters: [{ $ref: "#/components/parameters/page" }, { $ref: "#/components/parameters/pageSize" }, { name: role, in: query, schema: { type: string } }, { name: active, in: query, schema: { type: boolean } }, { name: search, in: query, schema: { type: string } }], responses: { "200": { description: Paginated users } } }
+    post: { tags: [Users], summary: Create employee (admin), requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/UserInput" } } } }, responses: { "201": { description: Created }, "409": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } }
+  /users/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Users], summary: Get employee, responses: { "200": { description: User } } }
+    patch: { tags: [Users], summary: Update / deactivate / reset password (admin), requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/UserInput" } } } }, responses: { "200": { description: Updated } } }
+  /clients:
+    get: { tags: [Clients], summary: List clients, parameters: [{ $ref: "#/components/parameters/page" }, { $ref: "#/components/parameters/pageSize" }, { name: search, in: query, schema: { type: string } }], responses: { "200": { description: Paginated clients } } }
+    post: { tags: [Clients], summary: Create client, requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Client" } } } }, responses: { "201": { description: Created } } }
+  /clients/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Clients], summary: Get client, responses: { "200": { description: Client } } }
+    patch: { tags: [Clients], summary: Update client, responses: { "200": { description: Updated } } }
+  /clients/{id}/projects:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Clients], summary: Projects for a client (visible to caller), responses: { "200": { description: Projects } } }
+  /projects:
+    get:
+      tags: [Projects]
+      summary: List visible projects
+      parameters: [{ $ref: "#/components/parameters/page" }, { $ref: "#/components/parameters/pageSize" }, { name: status, in: query, schema: { type: string }, description: "comma-separated" }, { name: priority, in: query, schema: { type: string } }, { name: client_id, in: query, schema: { type: string } }, { name: manager_id, in: query, schema: { type: string } }, { name: search, in: query, schema: { type: string } }, { name: include_archived, in: query, schema: { type: boolean } }, { name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }]
+      responses: { "200": { description: Paginated projects, content: { application/json: { schema: { type: object, properties: { data: { type: array, items: { $ref: "#/components/schemas/Project" } }, meta: { $ref: "#/components/schemas/Meta" } } } } } } }
+    post: { tags: [Projects], summary: Create project (admin; PM if policy allows), requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/ProjectInput" } } } }, responses: { "201": { description: Created }, "403": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } }
+  /projects/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Projects], summary: Project with caller permissions, responses: { "200": { description: "{project, permissions}" }, "404": { $ref: "#/components/responses/Error" } } }
+    patch: { tags: [Projects], summary: Update project (manager/admin), requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/ProjectInput" } } } }, responses: { "200": { description: Updated } } }
+  /projects/{id}/archive:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post: { tags: [Projects], summary: Archive (read-only, nothing deleted), responses: { "200": { description: Archived } } }
+  /projects/{id}/unarchive:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post: { tags: [Projects], summary: Restore archived project, responses: { "200": { description: Restored } } }
+  /projects/{id}/overview:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Projects], summary: Workspace overview (progress, counts, team, baseline, budget if permitted), responses: { "200": { description: Overview } } }
+  /projects/{id}/activity:
+    parameters: [{ $ref: "#/components/parameters/id" }, { $ref: "#/components/parameters/page" }, { $ref: "#/components/parameters/pageSize" }]
+    get: { tags: [Projects], summary: Project audit trail, responses: { "200": { description: Paginated activity } } }
+  /projects/{id}/members:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Projects], summary: Team members, responses: { "200": { description: Members } } }
+  /projects/{id}/members/{userId}:
+    parameters: [{ $ref: "#/components/parameters/id" }, { name: userId, in: path, required: true, schema: { type: string, format: uuid } }]
+    put: { tags: [Projects], summary: Add or update member, requestBody: { content: { application/json: { schema: { type: object, properties: { project_role: { type: string } } } } } }, responses: { "200": { description: Members } } }
+    delete: { tags: [Projects], summary: Remove member, responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /projects/{id}/phases:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Execution], summary: Phases with computed progress, responses: { "200": { description: Phases } } }
+    post: { tags: [Execution], summary: Create phase, requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Phase" } } } }, responses: { "201": { description: Created } } }
+  /phases/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    patch: { tags: [Execution], summary: Update phase (weight changes trigger recalculation), responses: { "200": { description: Updated } } }
+    delete: { tags: [Execution], summary: Delete empty phase, responses: { "204": { $ref: "#/components/responses/NoContent" }, "409": { $ref: "#/components/responses/Error" } } }
+  /projects/{id}/tasks:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Execution], summary: "Tasks and subtasks (response also has top-level `dependencies`)", responses: { "200": { description: Tasks } } }
+    post: { tags: [Execution], summary: Create task or subtask, requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/TaskInput" } } } }, responses: { "201": { description: Created } } }
+  /tasks/mine:
+    get: { tags: [Execution], summary: Tasks assigned to the caller, parameters: [{ name: include_done, in: query, schema: { type: boolean } }], responses: { "200": { description: Tasks } } }
+  /tasks/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Execution], summary: Task detail with subtasks and dependencies, responses: { "200": { description: Task detail } } }
+    patch: { tags: [Execution], summary: Update task (see TaskInput for staff limits), requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/TaskInput" } } } }, responses: { "200": { description: Updated }, "403": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } }
+  /tasks/{id}/dependencies:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post: { tags: [Execution], summary: "Add predecessor to task {id} (cycle-checked)", requestBody: { content: { application/json: { schema: { type: object, properties: { predecessor_id: { type: string, format: uuid }, type: { type: string, enum: [FS, SS, FF, SF] }, lag_days: { type: integer }, cascade: { type: boolean } } } } } }, responses: { "201": { description: Created }, "422": { $ref: "#/components/responses/Error" } } }
+  /dependencies/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    delete: { tags: [Execution], summary: Remove dependency, responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /tasks/{id}/comments:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Execution], summary: Internal comments (never exposed to clients), responses: { "200": { description: Comments } } }
+    post: { tags: [Execution], summary: Add comment, requestBody: { content: { application/json: { schema: { type: object, properties: { body: { type: string } } } } } }, responses: { "201": { description: Created } } }
+  /projects/{id}/milestones:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Milestones], summary: Milestones, responses: { "200": { description: Milestones } } }
+    post: { tags: [Milestones], summary: Create milestone, requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Milestone" } } } }, responses: { "201": { description: Created } } }
+  /milestones/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    patch: { tags: [Milestones], summary: "Update; status COMPLETED moves to AWAITING_APPROVAL when approval is required", responses: { "200": { description: Updated } } }
+  /milestones/{id}/approvals:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Milestones], summary: Approval history, responses: { "200": { description: Approvals } } }
+  /projects/{id}/schedule:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Scheduling], summary: Authoritative schedule for the Gantt chart (phases, tasks, milestones, dependencies, baseline), responses: { "200": { description: Schedule } } }
+    patch:
+      tags: [Scheduling]
+      summary: Reschedule tasks (validated by the Go scheduling engine)
+      requestBody: { content: { application/json: { schema: { type: object, properties: { cascade: { type: boolean }, changes: { type: array, items: { type: object, properties: { task_id: { type: string, format: uuid }, start_date: { type: string, format: date }, due_date: { type: string, format: date } } } } } } } } }
+      responses: { "200": { description: "{applied, schedule}" }, "422": { description: "SCHEDULE_CONFLICT with details.violations[]" } }
+  /projects/{id}/progress:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Progress], summary: Calculated, adjustment, published and planned progress, responses: { "200": { description: Progress, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/ProgressView" } } } } } } } }
+  /projects/{id}/progress-adjustments:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Progress], summary: Adjustment history, responses: { "200": { description: Adjustments } } }
+    post: { tags: [Progress], summary: Record a justified manager adjustment, requestBody: { content: { application/json: { schema: { type: object, required: [adjustment, reason], properties: { adjustment: { type: number, description: "± max_progress_adjustment points" }, reason: { type: string, minLength: 10 } } } } } }, responses: { "201": { description: Created }, "422": { $ref: "#/components/responses/Error" } } }
+  /progress-adjustments/{id}/reverse:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post: { tags: [Progress], summary: Reverse an adjustment, requestBody: { content: { application/json: { schema: { type: object, properties: { reason: { type: string } } } } } }, responses: { "200": { description: Reversed } } }
+  /projects/{id}/baseline:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Progress], summary: Current baseline with items (null if none), responses: { "200": { description: Baseline } } }
+    post: { tags: [Progress], summary: Approve baseline / re-baseline (reason required), requestBody: { content: { application/json: { schema: { type: object, properties: { reason: { type: string } } } } } }, responses: { "201": { description: Created } } }
+  /projects/{id}/baselines:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Progress], summary: All baseline versions, responses: { "200": { description: Baselines } } }
+  /projects/{id}/share-links:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Sharing], summary: List client links (no tokens), responses: { "200": { description: Links } } }
+    post: { tags: [Sharing], summary: Create client link, requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/ShareLinkInput" } } } }, responses: { "201": { description: Created, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/CreatedLink" } } } } } } } }
+  /share-links/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    patch: { tags: [Sharing], summary: Update permissions/expiry/password, requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/ShareLinkInput" } } } }, responses: { "200": { description: Updated } } }
+    delete: { tags: [Sharing], summary: Revoke immediately (also ends open sessions), responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /share-links/{id}/regenerate:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post: { tags: [Sharing], summary: Issue a new token; old token stops working, responses: { "200": { description: CreatedLink } } }
+  /share-links/{id}/access-logs:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Sharing], summary: Access history, responses: { "200": { description: Logs } } }
+  /projects/{id}/documents:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Content], summary: List documents, parameters: [{ name: category, in: query, schema: { type: string } }, { name: client_visible, in: query, schema: { type: boolean } }, { name: task_id, in: query, schema: { type: string } }, { name: images, in: query, schema: { type: boolean } }], responses: { "200": { description: Documents } } }
+    post:
+      tags: [Content]
+      summary: Upload (multipart). Extension allow-list + magic-byte check; random storage keys.
+      requestBody: { content: { multipart/form-data: { schema: { type: object, required: [file], properties: { file: { type: string, format: binary }, title: { type: string }, category: { type: string }, description: { type: string }, phase_id: { type: string }, task_id: { type: string }, milestone_id: { type: string }, expense_id: { type: string }, client_visible: { type: boolean } } } } } }
+      responses: { "201": { description: Uploaded }, "413": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } }
+  /documents/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    patch: { tags: [Content], summary: Edit metadata / publish to client, responses: { "200": { description: Updated } } }
+    delete: { tags: [Content], summary: Soft-delete (object retained), responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /documents/{id}/download:
+    parameters: [{ $ref: "#/components/parameters/id" }, { name: inline, in: query, schema: { type: boolean } }]
+    get: { tags: [Content], summary: 5-minute signed URL after permission check, responses: { "200": { description: Signed URL, content: { application/json: { schema: { type: object, properties: { data: { $ref: "#/components/schemas/SignedURL" } } } } } } } }
+  /projects/{id}/updates:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Content], summary: Project updates, responses: { "200": { description: Updates } } }
+    post: { tags: [Content], summary: Create update (publish optional), responses: { "201": { description: Created } } }
+  /updates/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    patch: { tags: [Content], summary: Edit update, responses: { "200": { description: Updated } } }
+  /updates/{id}/publish:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post: { tags: [Content], summary: Publish update, responses: { "200": { description: Published } } }
+  /projects/{id}/reports:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Content], summary: Project reports, responses: { "200": { description: Reports } } }
+    post: { tags: [Content], summary: Generate PDF report from live data, requestBody: { content: { application/json: { schema: { type: object, properties: { title: { type: string }, period_start: { type: string, format: date }, period_end: { type: string, format: date }, client_visible: { type: boolean }, include_budget: { type: boolean } } } } } }, responses: { "201": { description: Generated } } }
+  /reports:
+    get: { tags: [Content], summary: Reports across visible projects, responses: { "200": { description: Reports } } }
+  /reports/{id}:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    patch: { tags: [Content], summary: Publish / withdraw, requestBody: { content: { application/json: { schema: { type: object, properties: { client_visible: { type: boolean } } } } } }, responses: { "200": { description: Updated } } }
+  /reports/{id}/download:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Content], summary: Signed URL for the PDF, responses: { "200": { description: Signed URL } } }
+  /projects/{id}/budget:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Content], summary: Budget summary and expenses (admin / project manager), responses: { "200": { description: "{summary, expenses}" }, "403": { $ref: "#/components/responses/Error" } } }
+  /projects/{id}/expenses:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post: { tags: [Content], summary: Record expense (project currency), requestBody: { content: { application/json: { schema: { type: object, properties: { category: { type: string }, description: { type: string }, amount: { type: number }, transaction_date: { type: string, format: date } } } } } }, responses: { "201": { description: Created } } }
+  /expenses/{id}/void:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post: { tags: [Content], summary: Void expense with reason, responses: { "200": { description: Voided } } }
+  /dashboard:
+    get: { tags: [Monitoring], summary: Executive dashboard computed from live records, parameters: [{ name: manager_id, in: query, schema: { type: string } }, { name: client_id, in: query, schema: { type: string } }, { name: status, in: query, schema: { type: string } }, { name: priority, in: query, schema: { type: string } }, { name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }], responses: { "200": { description: Dashboard } } }
+  /calendar:
+    get: { tags: [Monitoring], summary: Task deadlines and milestones in a date range, parameters: [{ name: from, in: query, schema: { type: string, format: date } }, { name: to, in: query, schema: { type: string, format: date } }, { name: mine, in: query, schema: { type: boolean } }], responses: { "200": { description: Events } } }
+  /notifications:
+    get: { tags: [Monitoring], summary: "In-app notifications (meta.unread)", parameters: [{ $ref: "#/components/parameters/page" }, { $ref: "#/components/parameters/pageSize" }, { name: unread, in: query, schema: { type: boolean } }], responses: { "200": { description: Notifications } } }
+  /notifications/{id}/read:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post: { tags: [Monitoring], summary: Mark read, responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /notifications/read-all:
+    post: { tags: [Monitoring], summary: Mark all read, responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /notifications/preferences:
+    get: { tags: [Monitoring], summary: Notification preferences, responses: { "200": { description: Preferences } } }
+    put: { tags: [Monitoring], summary: Replace preferences, responses: { "200": { description: Preferences } } }
+  /settings:
+    get: { tags: [Monitoring], summary: System settings, responses: { "200": { description: Settings } } }
+    patch: { tags: [Monitoring], summary: Update settings (admin), responses: { "200": { description: Settings } } }
+  /settings/public:
+    get: { tags: [Monitoring], summary: Branding for login page and portal, security: [], responses: { "200": { description: Public settings } } }
+  /audit-logs:
+    get: { tags: [Monitoring], summary: Global audit log (admin), parameters: [{ $ref: "#/components/parameters/page" }, { $ref: "#/components/parameters/pageSize" }, { name: entity_type, in: query, schema: { type: string } }], responses: { "200": { description: Activity } } }
+  /meta/enums:
+    get: { tags: [Monitoring], summary: Enumerations used by the API, responses: { "200": { description: Enums } } }
+  /public/access/exchange:
+    post:
+      tags: [Portal]
+      summary: Exchange a share token (from the URL fragment) for a portal session
+      security: []
+      requestBody: { content: { application/json: { schema: { type: object, required: [token], properties: { token: { type: string }, password: { type: string } } } } } }
+      responses: { "200": { description: "Sets pms_portal cookie" }, "401": { description: "INVALID_LINK | LINK_REVOKED | LINK_EXPIRED | PASSWORD_REQUIRED | INVALID_PASSWORD" }, "429": { description: "TOO_MANY_ATTEMPTS | RATE_LIMITED" } }
+  /public/access/logout:
+    post: { tags: [Portal], summary: End portal session, security: [], responses: { "204": { $ref: "#/components/responses/NoContent" } } }
+  /public/project/overview:
+    get: { tags: [Portal], summary: Branding, permissions and (if allowed) project overview, security: [{ portal: [] }], responses: { "200": { description: PublicOverview }, "401": { $ref: "#/components/responses/Error" } } }
+  /public/project/schedule:
+    get: { tags: [Portal], summary: Client-visible schedule for the Gantt chart, security: [{ portal: [] }], responses: { "200": { description: PublicSchedule }, "403": { description: SECTION_DISABLED } } }
+  /public/project/milestones:
+    get: { tags: [Portal], summary: Client-visible milestones with decisions and deliverables, security: [{ portal: [] }], responses: { "200": { description: Milestones } } }
+  /public/project/milestones/{id}/decision:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    post: { tags: [Portal], summary: "Approve or reject (requires can_approve_milestones; header X-Portal-Request: 1)", security: [{ portal: [] }], requestBody: { content: { application/json: { schema: { type: object, properties: { decision: { type: string, enum: [APPROVED, REJECTED] }, name: { type: string }, comments: { type: string } } } } } }, responses: { "200": { description: Updated milestone } } }
+  /public/project/updates:
+    get: { tags: [Portal], summary: Published client-facing updates, security: [{ portal: [] }], responses: { "200": { description: Updates } } }
+  /public/project/documents:
+    get: { tags: [Portal], summary: Published documents, security: [{ portal: [] }], responses: { "200": { description: Documents } } }
+  /public/project/photos:
+    get: { tags: [Portal], summary: Published photographs with signed preview URLs, security: [{ portal: [] }], responses: { "200": { description: Photos } } }
+  /public/project/reports:
+    get: { tags: [Portal], summary: Published reports, security: [{ portal: [] }], responses: { "200": { description: Reports } } }
+  /public/project/budget:
+    get: { tags: [Portal], summary: Budget summary (only if enabled on the link), security: [{ portal: [] }], responses: { "200": { description: Budget }, "403": { description: SECTION_DISABLED } } }
+  /public/project/documents/{id}/download:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Portal], summary: Signed URL for a permitted document, security: [{ portal: [] }], responses: { "200": { description: Signed URL }, "404": { $ref: "#/components/responses/Error" } } }
+  /public/project/reports/{id}/download:
+    parameters: [{ $ref: "#/components/parameters/id" }]
+    get: { tags: [Portal], summary: Signed URL for a published report, security: [{ portal: [] }], responses: { "200": { description: Signed URL } } }

@@ -1,0 +1,30 @@
+# Local development services only. Run the backend with `go run ./cmd/server serve` and the frontend with `npm run dev`.
+# Usage: docker compose -f docker-compose.dev.yml up -d
+name: projectsystem-dev
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: projects
+      POSTGRES_USER: projects
+      POSTGRES_PASSWORD: projects_dev_only
+    ports: ["5432:5432"]
+    volumes: [devpg:/var/lib/postgresql/data]
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: devminio
+      MINIO_ROOT_PASSWORD: devminio-secret-only
+    ports: ["9000:9000", "9001:9001"]
+    volumes: [devminio:/data]
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["1025:1025", "8025:8025"]
+
+volumes:
+  devpg:
+  devminio:

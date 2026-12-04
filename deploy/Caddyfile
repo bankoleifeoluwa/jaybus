@@ -1,0 +1,44 @@
+{
+	email {$ACME_EMAIL}
+}
+
+# Main application: SPA + API on one origin (no CORS needed, cookies stay first-party).
+{$APP_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://{$FILES_DOMAIN}; font-src 'self' data:; connect-src 'self'; frame-src https://{$FILES_DOMAIN}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+
+	request_body /api/* {
+		max_size 30MB
+	}
+
+	handle /api/* {
+		reverse_proxy backend:8080
+	}
+	handle /healthz {
+		reverse_proxy backend:8080
+	}
+	handle /readyz {
+		reverse_proxy backend:8080
+	}
+	handle {
+		reverse_proxy frontend:80
+	}
+}
+
+# Object storage for presigned downloads only. The bucket is private; every URL is signed by the backend
+# after a permission check and expires within minutes. The Host header is preserved so signatures verify.
+{$FILES_DOMAIN} {
+	header -Server
+	reverse_proxy minio:9000 {
+		header_up Host {host}
+	}
+}
