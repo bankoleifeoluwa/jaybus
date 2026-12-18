@@ -95,6 +95,14 @@ func main() {
 		return
 	}
 
+	if cfg.BootstrapAdminEmail != "" {
+		created, err := seed.BootstrapAdmin(ctx, svc, cfg.BootstrapAdminEmail, cfg.BootstrapAdminName, cfg.BootstrapAdminPassword)
+		exitOn(err)
+		if created {
+			log.Info("bootstrap administrator created; remove BOOTSTRAP_ADMIN_PASSWORD from the environment", "email", cfg.BootstrapAdminEmail)
+		}
+	}
+
 	var m mailer.Mailer = &mailer.Log{L: log}
 	if cfg.SMTPHost != "" {
 		m = &mailer.SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword, From: cfg.SMTPFrom}
@@ -141,7 +149,7 @@ func newStore(ctx context.Context, cfg *config.Config, log *slog.Logger) (storag
 	var err error
 	for attempt := 1; attempt <= 10; attempt++ {
 		store, err = storage.NewS3(ctx, storage.S3Config{Endpoint: cfg.S3Endpoint, PublicEndpoint: cfg.S3PublicEndpoint, AccessKey: cfg.S3AccessKey,
-			SecretKey: cfg.S3SecretKey, Bucket: cfg.S3Bucket, Region: cfg.S3Region, UseSSL: cfg.S3UseSSL, PublicUseSSL: cfg.S3PublicUseSSL})
+			SecretKey: cfg.S3SecretKey, Bucket: cfg.S3Bucket, Region: cfg.S3Region, UseSSL: cfg.S3UseSSL, PublicUseSSL: cfg.S3PublicUseSSL, CreateBucket: cfg.S3CreateBucket})
 		if err == nil {
 			return store, nil
 		}

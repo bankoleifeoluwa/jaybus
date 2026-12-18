@@ -14,7 +14,6 @@ import { ProjectFormDialog } from "./ProjectFormDialog";
 
 const OverviewTab = lazy(() => import("./tabs/OverviewTab"));
 const TasksTab = lazy(() => import("./tabs/TasksTab"));
-const PhasesTab = lazy(() => import("./tabs/PhasesTab"));
 const GanttTab = lazy(() => import("./tabs/GanttTab"));
 const MilestonesTab = lazy(() => import("./tabs/MilestonesTab"));
 const DocumentsTab = lazy(() => import("./tabs/DocumentsTab"));
@@ -47,8 +46,7 @@ export default function ProjectWorkspace() {
 
   const tabs: { to: string; label: string; show: boolean }[] = [
     { to: "", label: "Overview", show: true },
-    { to: "tasks", label: "Tasks", show: true },
-    { to: "phases", label: "Phases", show: true },
+    { to: "tasks", label: "Tasks & phases", show: true },
     { to: "gantt", label: "Gantt chart", show: true },
     { to: "milestones", label: "Milestones", show: true },
     { to: "documents", label: "Documents", show: true },
@@ -125,7 +123,7 @@ export default function ProjectWorkspace() {
         <Routes>
           <Route index element={<OverviewTab {...props} />} />
           <Route path="tasks" element={<TasksTab {...props} />} />
-          <Route path="phases" element={<PhasesTab {...props} />} />
+          <Route path="phases" element={<Navigate to={`/projects/${id}/tasks`} replace />} />
           <Route path="gantt" element={<GanttTab {...props} />} />
           <Route path="milestones" element={<MilestonesTab {...props} />} />
           <Route path="documents" element={<DocumentsTab {...props} />} />

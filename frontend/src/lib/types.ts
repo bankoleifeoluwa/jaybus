@@ -18,12 +18,24 @@ export interface User {
   created_at: string;
 }
 
+export interface ClientContact {
+  id?: string;
+  name: string;
+  role: string;
+  email: string;
+  phone: string;
+  is_primary?: boolean;
+}
+
 export interface Client {
   id: string;
   name: string;
   contact_name: string;
   contact_email: string;
   contact_phone: string;
+  contact_count: number;
+  /** Contact persons (single-client reads only). Optional; the first is the primary contact. */
+  contacts?: ClientContact[];
   address: string;
   notes: string;
   is_active: boolean;

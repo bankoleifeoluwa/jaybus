@@ -6,12 +6,13 @@ Internal project delivery platform with a secure, account-free client portal.
   outbox + workers, PDF reports.
 * **Frontend** — React + TypeScript + Vite (`frontend/`): Tailwind, shadcn/ui-style components (Radix), TanStack Query,
   React Hook Form + Zod, Recharts, custom SVG Gantt chart.
-* **Deployment** — Docker Compose + Caddy on a Linux VPS.
+* **Deployment** — Render (`render.yaml`, single container) or Docker Compose + Caddy on a Linux VPS.
 
 | Document | Contents |
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Plan, decisions, module boundaries, progress & scheduling rules, API surface |
-| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | VPS → HTTPS → backups → updates |
+| [docs/RENDER.md](docs/RENDER.md) | Deploying to Render (blueprint, storage, email, checklist) |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Self-hosting on a Linux VPS with Docker Compose + Caddy |
 | [docs/SECURITY.md](docs/SECURITY.md) | Security checklist with test references |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Status, decisions, how to continue development |
 | `backend/api/openapi.yaml` | OpenAPI 3 spec (also served at `/api/v1/openapi.yaml`) |

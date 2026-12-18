@@ -257,7 +257,7 @@ func (e *env) world() *world {
 	w.pm2 = e.login("pm2@test.local", "UserPass1234")
 	w.staff = e.login("staff@test.local", "UserPass1234")
 	w.staff2 = e.login("staff2@test.local", "UserPass1234")
-	w.clientID = str(w.admin.must(201, "POST", "/api/v1/clients", map[string]any{"name": "Acme Water", "contact_email": "ops@acme.example"}).data(), "id")
+	w.clientID = str(w.admin.must(201, "POST", "/api/v1/clients", map[string]any{"name": "Acme Water", "contacts": []map[string]any{{"name": "Ops Desk", "email": "ops@acme.example"}}}).data(), "id")
 	pr := w.admin.must(201, "POST", "/api/v1/projects", map[string]any{"name": "Pump Station", "client_id": w.clientID, "manager_id": w.pmID,
 		"start_date": "2026-01-05", "planned_end_date": "2026-06-30", "status": "ACTIVE", "budget": 100000, "currency": "USD"})
 	w.projectID = str(pr.data(), "id")
@@ -826,4 +826,82 @@ func testLogWriter() io.Writer {
 		return os.Stderr
 	}
 	return io.Discard
+}
+
+func TestClientContacts(t *testing.T) {
+	e := setup(t)
+	w := e.world()
+	contacts := func(r resp) []any { c, _ := r.data()["contacts"].([]any); return c }
+
+	// A client must have at least one contact person: missing or empty lists are rejected.
+	if r := w.admin.req("POST", "/api/v1/clients", map[string]any{"name": "No Contacts Ltd"}); r.Status != 422 || r.errCode() != "VALIDATION_FAILED" {
+		t.Fatalf("create without contacts: %d %s", r.Status, r.Raw)
+	}
+	if r := w.admin.req("POST", "/api/v1/clients", map[string]any{"name": "No Contacts Ltd", "contacts": []map[string]any{}}); r.Status != 422 {
+		t.Fatalf("create with empty contacts: %d", r.Status)
+	}
+	var created int
+	_ = e.pool.QueryRow(context.Background(), `SELECT count(*) FROM clients WHERE name='No Contacts Ltd'`).Scan(&created)
+	if created != 0 {
+		t.Fatal("a rejected client must not be saved")
+	}
+
+	// Several contacts: the first one becomes the primary contact.
+	multi := w.pm.must(201, "POST", "/api/v1/clients", map[string]any{"name": "Multi Contact Co", "contacts": []map[string]any{
+		{"name": "Alice Primary", "role": "Director", "email": "alice@multi.example", "phone": "+1 555 0100"},
+		{"name": "Bob Billing", "email": "bob@multi.example"},
+		{"name": "Cara Site"},
+	}})
+	id := str(multi.data(), "id")
+	got := contacts(multi)
+	if len(got) != 3 || str(multi.data(), "contact_name") != "Alice Primary" || str(multi.data(), "contact_email") != "alice@multi.example" {
+		t.Fatalf("unexpected contacts: %s", multi.Raw)
+	}
+	if got[0].(map[string]any)["is_primary"] != true || got[1].(map[string]any)["is_primary"] != false {
+		t.Fatal("only the first contact should be primary")
+	}
+	// Detail read returns them in order; the list view exposes the primary contact and a count.
+	detail := w.pm.must(200, "GET", "/api/v1/clients/"+id, nil)
+	if len(contacts(detail)) != 3 || str(contacts(detail)[2].(map[string]any), "name") != "Cara Site" {
+		t.Fatalf("detail contacts: %s", detail.Raw)
+	}
+	list := w.pm.must(200, "GET", "/api/v1/clients?search=bob@multi", nil).list()
+	if len(list) != 1 || num(list[0].(map[string]any), "contact_count") != 3 {
+		t.Fatalf("search by any contact's email should find the client: %v", list)
+	}
+
+	// Updating without `contacts` leaves them alone; with `contacts` replaces the whole list.
+	w.pm.must(200, "PATCH", "/api/v1/clients/"+id, map[string]any{"notes": "VIP"})
+	if len(contacts(w.pm.must(200, "GET", "/api/v1/clients/"+id, nil))) != 3 {
+		t.Fatal("contacts must be unchanged when omitted")
+	}
+	upd := w.pm.must(200, "PATCH", "/api/v1/clients/"+id, map[string]any{"contacts": []map[string]any{{"name": "Bob Billing", "email": "bob@multi.example"}}})
+	if len(contacts(upd)) != 1 || str(upd.data(), "contact_name") != "Bob Billing" {
+		t.Fatalf("replace: %s", upd.Raw)
+	}
+	// The last contact cannot be removed, and the existing one stays untouched by the rejected request.
+	if r := w.pm.req("PATCH", "/api/v1/clients/"+id, map[string]any{"contacts": []map[string]any{}}); r.Status != 422 {
+		t.Fatalf("clearing all contacts must be rejected: %d", r.Status)
+	}
+	if got := contacts(w.pm.must(200, "GET", "/api/v1/clients/"+id, nil)); len(got) != 1 {
+		t.Fatalf("contact should remain after rejected clear: %v", got)
+	}
+	// Older clients that have no contact must get one when edited.
+	_, _ = e.pool.Exec(context.Background(), `DELETE FROM client_contacts WHERE client_id=$1`, id)
+	if r := w.pm.req("PATCH", "/api/v1/clients/"+id, map[string]any{"notes": "edited"}); r.Status != 422 {
+		t.Fatalf("editing a client with no contact must require one: %d", r.Status)
+	}
+	w.pm.must(200, "PATCH", "/api/v1/clients/"+id, map[string]any{"notes": "edited", "contacts": []map[string]any{{"name": "New Contact"}}})
+
+	// Validation: a name is required for each contact and emails must be valid.
+	if r := w.pm.req("POST", "/api/v1/clients", map[string]any{"name": "Bad", "contacts": []map[string]any{{"name": "", "email": "x@y.example"}}}); r.Status != 422 {
+		t.Fatalf("nameless contact: %d", r.Status)
+	}
+	if r := w.pm.req("POST", "/api/v1/clients", map[string]any{"name": "Bad2", "contacts": []map[string]any{{"name": "Ok"}, {"name": "Worse", "email": "not-an-email"}}}); r.Status != 422 {
+		t.Fatalf("bad email: %d", r.Status)
+	}
+	// Staff cannot see client contact details.
+	if r := w.staff.req("GET", "/api/v1/clients/"+id, nil); r.Status != 403 {
+		t.Fatalf("staff client access: %d", r.Status)
+	}
 }

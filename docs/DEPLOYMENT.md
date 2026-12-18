@@ -1,5 +1,7 @@
 # Production Deployment Guide (Linux VPS)
 
+> Deploying to **Render** instead? See [RENDER.md](RENDER.md).
+
 Target: a single Ubuntu 24.04 LTS (or Debian 12) VPS, 2 vCPU / 4 GB RAM / 40 GB SSD minimum, running the
 Docker Compose stack: **Caddy** (automatic HTTPS) → **frontend** (nginx, static SPA) + **backend** (Go API + workers)
 → **PostgreSQL 17** + **MinIO** (S3-compatible storage). No code changes are needed on the server — all

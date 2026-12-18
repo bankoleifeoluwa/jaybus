@@ -37,6 +37,25 @@ func CreateAdmin(ctx context.Context, svc *service.Services, email, name, passwo
 	return repository.InsertUser(ctx, svc.Deps.DB, u)
 }
 
+// BootstrapAdmin creates the first administrator, but only while the users table is empty, so it is safe to leave
+// configured. It fails loudly on a weak password so a misconfigured deployment is noticed immediately.
+func BootstrapAdmin(ctx context.Context, svc *service.Services, email, name, password string) (bool, error) {
+	var n int
+	if err := svc.Deps.DB.QueryRow(ctx, `SELECT count(*) FROM users`).Scan(&n); err != nil {
+		return false, err
+	}
+	if n > 0 {
+		return false, nil
+	}
+	if name == "" {
+		name = "Administrator"
+	}
+	if err := CreateAdmin(ctx, svc, email, name, password); err != nil {
+		return false, fmt.Errorf("bootstrap administrator: %w", err)
+	}
+	return true, nil
+}
+
 // Run seeds demo data. Passwords come from SEED_PASSWORD or are randomly generated and printed once.
 func Run(ctx context.Context, svc *service.Services, log *slog.Logger) (err error) {
 	if svc.Deps.Cfg.IsProduction() {
@@ -87,12 +106,16 @@ func Run(ctx context.Context, svc *service.Services, log *slog.Logger) (err erro
 		return err
 	}
 
-	c1, err := svc.Clients.Create(ctx, A, service.ClientInput{Name: p("[DEMO] Northwind Utilities"), ContactName: p("Kemi Lawson"), ContactEmail: p("kemi.lawson@example.com"),
-		ContactPhone: p("+234 800 000 0001"), Address: p("12 Marina Road, Lagos")})
+	c1, err := svc.Clients.Create(ctx, A, service.ClientInput{Name: p("[DEMO] Northwind Utilities"), Address: p("12 Marina Road, Lagos"),
+		Contacts: &[]service.ContactInput{
+			{Name: "Kemi Lawson", Role: "Programme manager", Email: "kemi.lawson@example.com", Phone: "+234 800 000 0001"},
+			{Name: "Tobi Adebayo", Role: "Finance contact", Email: "tobi.adebayo@example.com"},
+		}})
 	if err != nil {
 		return err
 	}
-	c2, err := svc.Clients.Create(ctx, A, service.ClientInput{Name: p("[DEMO] Harbour Logistics"), ContactName: p("Daniel Mensah"), ContactEmail: p("d.mensah@example.com")})
+	c2, err := svc.Clients.Create(ctx, A, service.ClientInput{Name: p("[DEMO] Harbour Logistics"),
+		Contacts: &[]service.ContactInput{{Name: "Daniel Mensah", Email: "d.mensah@example.com"}}})
 	if err != nil {
 		return err
 	}

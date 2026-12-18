@@ -75,7 +75,8 @@ func (s *statusRecorder) Write(b []byte) (int, error) {
 }
 
 // Base sets request ID and client IP, recovers panics and logs each request.
-func Base(log *slog.Logger, trustProxy bool) func(http.Handler) http.Handler {
+// trustedHops is the number of trusted proxies in front of the server (0 = trust none, use the socket address).
+func Base(log *slog.Logger, trustedHops int) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
@@ -83,7 +84,7 @@ func Base(log *slog.Logger, trustProxy bool) func(http.Handler) http.Handler {
 			if rid == "" || len(rid) > 64 {
 				rid = uuid.NewString()
 			}
-			ip := clientIP(r, trustProxy)
+			ip := clientIP(r, trustedHops)
 			ctx := context.WithValue(context.WithValue(r.Context(), requestIDKey, rid), ipKey, ip)
 			w.Header().Set("X-Request-ID", rid)
 			rec := &statusRecorder{ResponseWriter: w}
@@ -102,12 +103,19 @@ func Base(log *slog.Logger, trustProxy bool) func(http.Handler) http.Handler {
 	}
 }
 
-func clientIP(r *http.Request, trustProxy bool) string {
-	if trustProxy {
+// clientIP returns the caller's address. Each trusted proxy appends the address it saw to X-Forwarded-For, so the
+// client is the Nth entry from the right (N = trustedHops). Entries further left are client-controlled and ignored.
+func clientIP(r *http.Request, trustedHops int) string {
+	if trustedHops > 0 {
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 			parts := strings.Split(xff, ",")
-			// The right-most address was appended by our trusted proxy.
-			return strings.TrimSpace(parts[len(parts)-1])
+			i := len(parts) - trustedHops
+			if i < 0 {
+				i = 0
+			}
+			if ip := strings.TrimSpace(parts[i]); ip != "" {
+				return ip
+			}
 		}
 		if xr := r.Header.Get("X-Real-IP"); xr != "" {
 			return strings.TrimSpace(xr)

@@ -22,7 +22,11 @@ func NewRouter(cfg *config.Config, svc *service.Services, log *slog.Logger) http
 	h := &handler.Handler{Svc: svc, Cfg: cfg}
 	H := handler.H
 	r := chi.NewRouter()
-	r.Use(middleware.Base(log, cfg.TrustProxy))
+	trustedHops := 0
+	if cfg.TrustProxy {
+		trustedHops = max(1, cfg.TrustProxyHops)
+	}
+	r.Use(middleware.Base(log, trustedHops))
 	r.Use(middleware.SecurityHeaders(cfg.CookieSecure))
 	r.Use(middleware.CORS(cfg.CORSOrigins))
 
@@ -177,6 +181,18 @@ func NewRouter(cfg *config.Config, svc *service.Services, log *slog.Logger) http
 			}))
 		})
 	})
+	if cfg.WebDir != "" {
+		scheme := "http"
+		if cfg.S3PublicUseSSL {
+			scheme = "https"
+		}
+		filesOrigin := ""
+		if cfg.S3PublicEndpoint != "" {
+			filesOrigin = scheme + "://" + cfg.S3PublicEndpoint
+		}
+		r.NotFound(spaHandler(cfg.WebDir, filesOrigin, cfg.CookieSecure).ServeHTTP)
+		r.MethodNotAllowed(spaHandler(cfg.WebDir, filesOrigin, cfg.CookieSecure).ServeHTTP)
+	}
 	return r
 }
 

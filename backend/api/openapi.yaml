@@ -85,13 +85,27 @@ components:
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
-        contact_name: { type: string }
+        contact_name: { type: string, description: "Primary contact (first contact person); empty if none" }
         contact_email: { type: string }
         contact_phone: { type: string }
+        contact_count: { type: integer }
+        contacts:
+          type: array
+          description: "Contact persons (returned on single-client reads). At least one is required; the first is the primary contact."
+          items: { $ref: "#/components/schemas/ClientContact" }
         address: { type: string }
         notes: { type: string }
         is_active: { type: boolean }
         project_count: { type: integer }
+    ClientContact:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        role: { type: string }
+        email: { type: string }
+        phone: { type: string }
+        is_primary: { type: boolean, readOnly: true }
     Project:
       type: object
       properties:
@@ -326,11 +340,11 @@ paths:
     patch: { tags: [Users], summary: Update / deactivate / reset password (admin), requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/UserInput" } } } }, responses: { "200": { description: Updated } } }
   /clients:
     get: { tags: [Clients], summary: List clients, parameters: [{ $ref: "#/components/parameters/page" }, { $ref: "#/components/parameters/pageSize" }, { name: search, in: query, schema: { type: string } }], responses: { "200": { description: Paginated clients } } }
-    post: { tags: [Clients], summary: Create client, requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Client" } } } }, responses: { "201": { description: Created } } }
+    post: { tags: [Clients], summary: "Create client (at least one contact required, up to 20; the first is primary)", requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Client" } } } }, responses: { "201": { description: Created } } }
   /clients/{id}:
     parameters: [{ $ref: "#/components/parameters/id" }]
     get: { tags: [Clients], summary: Get client, responses: { "200": { description: Client } } }
-    patch: { tags: [Clients], summary: Update client, responses: { "200": { description: Updated } } }
+    patch: { tags: [Clients], summary: "Update client; `contacts` replaces the whole list when present (must not be empty), unchanged when omitted", responses: { "200": { description: Updated } } }
   /clients/{id}/projects:
     parameters: [{ $ref: "#/components/parameters/id" }]
     get: { tags: [Clients], summary: Projects for a client (visible to caller), responses: { "200": { description: Projects } } }

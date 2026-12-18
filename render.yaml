@@ -1,0 +1,86 @@
+# Render Blueprint: one web service (Go API + web app on one origin) and one managed PostgreSQL database.
+# Deploy: Render Dashboard -> New -> Blueprint -> pick this repository. Render prompts for the values marked
+# `sync: false` (secrets are never stored in this file). Full walkthrough: docs/RENDER.md
+#
+# Plans: the web service must be a PAID instance. Free web services sleep after 15 minutes (which would stop the
+# background workers that send emails and flag overdue milestones) and cannot use outbound SMTP ports 587/465.
+# Free Postgres databases are deleted after 30 days, so a paid database plan is used as well.
+
+databases:
+  - name: projects-db
+    plan: 0.1c-256mb
+    databaseName: projects
+    user: projects
+    region: frankfurt   # keep the database and web service in the same region; pick the one closest to your users
+
+services:
+  - type: web
+    name: project-system
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: 0.5c-512mb
+    region: frankfurt
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      # --- Core ---
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: projects-db
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true        # random 256-bit value; changing it signs everyone out and voids client share links
+      - key: MIGRATE_ON_START
+        value: "true"
+      # PUBLIC_BASE_URL defaults to this service's onrender.com address. Set it explicitly once you add a custom domain.
+
+      # --- Behind Render's proxy ---
+      - key: TRUST_PROXY
+        value: "true"
+      - key: TRUST_PROXY_HOPS
+        value: "1"                 # raise if audit/access logs show a Render-internal IP instead of the user's (see docs/RENDER.md)
+      - key: RATE_LIMIT_LOGIN_PER_MIN
+        value: "20"
+
+      # --- First administrator (created only while the database has no users; remove the password afterwards) ---
+      - key: BOOTSTRAP_ADMIN_EMAIL
+        sync: false
+      - key: BOOTSTRAP_ADMIN_NAME
+        value: Administrator
+      - key: BOOTSTRAP_ADMIN_PASSWORD
+        sync: false
+
+      # --- S3-compatible object storage (Render has none): Cloudflare R2, Backblaze B2, AWS S3, ... ---
+      - key: S3_ENDPOINT
+        sync: false                # host only, no https://  e.g. <account-id>.r2.cloudflarestorage.com
+      - key: S3_ACCESS_KEY
+        sync: false
+      - key: S3_SECRET_KEY
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_REGION
+        sync: false                # "auto" for Cloudflare R2; the real region for AWS S3 / Backblaze B2
+      - key: S3_USE_SSL
+        value: "true"
+      - key: S3_PUBLIC_USE_SSL
+        value: "true"
+      - key: S3_CREATE_BUCKET
+        value: "false"             # create the bucket yourself and give the keys object read/write access only
+      - key: MAX_UPLOAD_MB
+        value: "25"
+
+      # --- Email (SMTP on port 587 works on paid Render instances) ---
+      - key: SMTP_HOST
+        sync: false                # leave empty to log emails instead of sending them
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false                # e.g. Project Delivery <projects@yourcompany.com>

@@ -96,6 +96,22 @@ fpdf panic on malformed PNG (images now normalised via Go decoders); chart entry
 * **Reports are generated synchronously** (pure Go, ~10 ms + photo fetch); move to a worker if reports grow large.
 * **ACTIVE projects whose forecast finish passes the plan are auto-flagged DELAYED** by the maintenance worker
   (system audit entry + notifications).
+* **Tasks and phases share one screen** ("Tasks & phases" tab): phases are expandable group rows with their own
+  weight, status, progress and edit/delete/add-task actions. The data model keeps phases as a level above tasks
+  because phase weights drive the weighted progress calculation. The old `/phases` URL redirects to the merged tab.
+* **Every client must have at least one contact person**, and can have several (`client_contacts`, migration
+  000002). The first is the primary contact used in lists and PDF reports. Enforced in the service layer (create
+  needs a non-empty `contacts` list; an update may not leave a client with none) and in the form, which starts with
+  one contact that cannot be removed. Existing single contacts were migrated as primary contacts; an older client
+  that has none must be given one the next time it is edited. On update, sending `contacts` replaces the whole list;
+  omitting it leaves contacts unchanged.
+* **Render deployment = one web service** serving the API and the built web app from the same origin (root
+  `Dockerfile`, `WEB_DIR`), plus Render Postgres, plus an external S3-compatible bucket. A separate static site would
+  proxy `/api` and hide the real client IP behind another hop. The binary honours `PORT`, defaults `PUBLIC_BASE_URL`
+  to `RENDER_EXTERNAL_URL`, creates the first admin from `BOOTSTRAP_ADMIN_*` only while no users exist, and trusts a
+  configurable number of proxy hops (`TRUST_PROXY_HOPS`, the Nth `X-Forwarded-For` entry from the right).
+  Render's client-IP header layout is not documented, so the hop count must be confirmed after the first deploy
+  (docs/RENDER.md, step 5). Not yet exercised against real Render, Cloudflare R2 or an SMTP provider.
 * **Redis not used.** Rate limiting is in-process (documented limitation for multi-instance).
 
 ## Outstanding work / recommended next steps

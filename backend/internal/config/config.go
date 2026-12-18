@@ -17,6 +17,10 @@ type Config struct {
 	SessionSecret   string
 	CookieSecure    bool
 	TrustProxy      bool
+	// TrustProxyHops is how many trusted proxies append to X-Forwarded-For; the client IP is the Nth entry from the right.
+	TrustProxyHops int
+	// WebDir, when set, makes the server also serve the built web app (single-container deployments such as Render).
+	WebDir string
 	CORSOrigins     []string
 	PublicBaseURL   string
 	MigrateOnStart  bool
@@ -37,6 +41,7 @@ type Config struct {
 	S3SecretKey      string
 	S3Bucket         string
 	S3UseSSL         bool
+	S3CreateBucket   bool
 	S3PublicUseSSL   bool
 	S3Region         string
 
@@ -45,6 +50,11 @@ type Config struct {
 	SMTPUsername string
 	SMTPPassword string
 	SMTPFrom     string
+
+	// Optional first administrator, created at start-up only while no user exists (for hosts without a shell).
+	BootstrapAdminEmail    string
+	BootstrapAdminName     string
+	BootstrapAdminPassword string
 }
 
 func (c *Config) IsProduction() bool { return c.Env == "production" }
@@ -52,15 +62,25 @@ func (c *Config) IsProduction() bool { return c.Env == "production" }
 // Load reads configuration from the environment and validates it.
 func Load() (*Config, error) {
 	env := get("APP_ENV", "development")
+	// Hosting platforms such as Render tell the service which port to bind through PORT.
+	addr := os.Getenv("HTTP_ADDR")
+	if addr == "" {
+		addr = ":8080"
+		if port := os.Getenv("PORT"); port != "" {
+			addr = ":" + port
+		}
+	}
 	c := &Config{
 		Env:             env,
-		HTTPAddr:        get("HTTP_ADDR", ":8080"),
+		HTTPAddr:        addr,
 		DatabaseURL:     os.Getenv("DATABASE_URL"),
 		SessionSecret:   os.Getenv("SESSION_SECRET"),
 		CookieSecure:    getBool("COOKIE_SECURE", env == "production"),
 		TrustProxy:      getBool("TRUST_PROXY", false),
+		TrustProxyHops:  getInt("TRUST_PROXY_HOPS", 1),
+		WebDir:          os.Getenv("WEB_DIR"),
 		CORSOrigins:     splitList(os.Getenv("CORS_ALLOWED_ORIGINS")),
-		PublicBaseURL:   strings.TrimRight(get("PUBLIC_BASE_URL", "http://localhost:5173"), "/"),
+		PublicBaseURL:   strings.TrimRight(get("PUBLIC_BASE_URL", get("RENDER_EXTERNAL_URL", "http://localhost:5173")), "/"),
 		MigrateOnStart:  getBool("MIGRATE_ON_START", false),
 		RunWorkers:      getBool("APP_RUN_WORKERS", true),
 		MaxUploadBytes:  int64(getInt("MAX_UPLOAD_MB", 25)) * 1024 * 1024,
@@ -77,6 +97,7 @@ func Load() (*Config, error) {
 		S3SecretKey:      os.Getenv("S3_SECRET_KEY"),
 		S3Bucket:         get("S3_BUCKET", "project-files"),
 		S3UseSSL:         getBool("S3_USE_SSL", false),
+		S3CreateBucket:   getBool("S3_CREATE_BUCKET", true),
 		S3Region:         get("S3_REGION", "us-east-1"),
 
 		SMTPHost:     os.Getenv("SMTP_HOST"),
@@ -84,6 +105,10 @@ func Load() (*Config, error) {
 		SMTPUsername: os.Getenv("SMTP_USERNAME"),
 		SMTPPassword: os.Getenv("SMTP_PASSWORD"),
 		SMTPFrom:     get("SMTP_FROM", "projects@localhost"),
+
+		BootstrapAdminEmail:    os.Getenv("BOOTSTRAP_ADMIN_EMAIL"),
+		BootstrapAdminName:     get("BOOTSTRAP_ADMIN_NAME", "Administrator"),
+		BootstrapAdminPassword: os.Getenv("BOOTSTRAP_ADMIN_PASSWORD"),
 	}
 	if c.S3PublicEndpoint == "" {
 		c.S3PublicEndpoint = c.S3Endpoint

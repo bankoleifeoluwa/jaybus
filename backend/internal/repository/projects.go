@@ -11,8 +11,14 @@ import (
 
 // ---- Clients ----
 
-const clientCols = `c.id, c.name, c.contact_name, c.contact_email, c.contact_phone, c.address, c.notes, c.is_active, c.created_by, c.created_at, c.updated_at,
-	(SELECT count(*) FROM projects p WHERE p.client_id = c.id AND p.archived_at IS NULL) AS project_count`
+// contact_* columns describe the primary contact so list views and reports need no extra query.
+const clientCols = `c.id, c.name,
+	COALESCE((SELECT k.name  FROM client_contacts k WHERE k.client_id = c.id AND k.is_primary), '') AS contact_name,
+	COALESCE((SELECT k.email FROM client_contacts k WHERE k.client_id = c.id AND k.is_primary), '') AS contact_email,
+	COALESCE((SELECT k.phone FROM client_contacts k WHERE k.client_id = c.id AND k.is_primary), '') AS contact_phone,
+	c.address, c.notes, c.is_active, c.created_by, c.created_at, c.updated_at,
+	(SELECT count(*) FROM projects p WHERE p.client_id = c.id AND p.archived_at IS NULL) AS project_count,
+	(SELECT count(*) FROM client_contacts k WHERE k.client_id = c.id) AS contact_count`
 
 func ClientByID(ctx context.Context, q database.DBTX, id uuid.UUID) (*models.Client, error) {
 	return onePtr[models.Client](ctx, q, `SELECT `+clientCols+` FROM clients c WHERE c.id = $1`, id)
@@ -21,7 +27,7 @@ func ClientByID(ctx context.Context, q database.DBTX, id uuid.UUID) (*models.Cli
 func ListClients(ctx context.Context, q database.DBTX, search string, active *bool, limit, offset int) ([]models.Client, int, error) {
 	w := &where{}
 	if search != "" {
-		w.add("(c.name ILIKE ? OR c.contact_name ILIKE ? OR c.contact_email ILIKE ?)", "%"+search+"%", "%"+search+"%", "%"+search+"%")
+		w.add("(c.name ILIKE ? OR EXISTS (SELECT 1 FROM client_contacts k WHERE k.client_id = c.id AND (k.name ILIKE ? OR k.email ILIKE ?)))", "%"+search+"%", "%"+search+"%", "%"+search+"%")
 	}
 	if active != nil {
 		w.add("c.is_active = ?", *active)
@@ -36,14 +42,33 @@ func ListClients(ctx context.Context, q database.DBTX, search string, active *bo
 }
 
 func InsertClient(ctx context.Context, q database.DBTX, c *models.Client) error {
-	return q.QueryRow(ctx, `INSERT INTO clients (name, contact_name, contact_email, contact_phone, address, notes, is_active, created_by)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, created_at, updated_at`,
-		c.Name, c.ContactName, c.ContactEmail, c.ContactPhone, c.Address, c.Notes, c.IsActive, c.CreatedBy).Scan(&c.ID, &c.CreatedAt, &c.UpdatedAt)
+	return q.QueryRow(ctx, `INSERT INTO clients (name, address, notes, is_active, created_by)
+		VALUES ($1,$2,$3,$4,$5) RETURNING id, created_at, updated_at`,
+		c.Name, c.Address, c.Notes, c.IsActive, c.CreatedBy).Scan(&c.ID, &c.CreatedAt, &c.UpdatedAt)
 }
 
 func UpdateClient(ctx context.Context, q database.DBTX, c *models.Client) error {
-	return q.QueryRow(ctx, `UPDATE clients SET name=$2, contact_name=$3, contact_email=$4, contact_phone=$5, address=$6, notes=$7, is_active=$8, updated_at=now()
-		WHERE id=$1 RETURNING updated_at`, c.ID, c.Name, c.ContactName, c.ContactEmail, c.ContactPhone, c.Address, c.Notes, c.IsActive).Scan(&c.UpdatedAt)
+	return q.QueryRow(ctx, `UPDATE clients SET name=$2, address=$3, notes=$4, is_active=$5, updated_at=now()
+		WHERE id=$1 RETURNING updated_at`, c.ID, c.Name, c.Address, c.Notes, c.IsActive).Scan(&c.UpdatedAt)
+}
+
+func ListContacts(ctx context.Context, q database.DBTX, clientID uuid.UUID) ([]models.ClientContact, error) {
+	return list[models.ClientContact](ctx, q, `SELECT id, client_id, name, role, email, phone, is_primary, position
+		FROM client_contacts WHERE client_id=$1 ORDER BY position`, clientID)
+}
+
+// ReplaceContacts stores the given contacts in order; the first becomes the primary contact.
+func ReplaceContacts(ctx context.Context, q database.DBTX, clientID uuid.UUID, contacts []models.ClientContact) error {
+	if _, err := q.Exec(ctx, `DELETE FROM client_contacts WHERE client_id=$1`, clientID); err != nil {
+		return err
+	}
+	for i, k := range contacts {
+		if _, err := q.Exec(ctx, `INSERT INTO client_contacts (client_id, name, role, email, phone, is_primary, position) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+			clientID, k.Name, k.Role, k.Email, k.Phone, i == 0, i); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ---- Projects ----

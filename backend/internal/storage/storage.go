@@ -30,6 +30,8 @@ type S3Config struct {
 	AccessKey, SecretKey     string
 	Bucket, Region           string
 	UseSSL, PublicUseSSL     bool
+	// CreateBucket creates the bucket when missing (needs admin rights). Turn off for hosted S3 with scoped keys.
+	CreateBucket bool
 }
 
 type S3Store struct {
@@ -49,6 +51,9 @@ func NewS3(ctx context.Context, c S3Config) (*S3Store, error) {
 		return nil, err
 	}
 	s := &S3Store{client: client, signer: signer, bucket: c.Bucket}
+	if !c.CreateBucket {
+		return s, nil
+	}
 	exists, err := client.BucketExists(ctx, c.Bucket)
 	if err != nil {
 		return nil, fmt.Errorf("check bucket: %w", err)

@@ -58,9 +58,21 @@ describe("progress adjustment validation", () => {
 
 describe("other forms", () => {
   it("validates client email when present", () => {
-    expect(clientSchema.safeParse({ name: "Acme", contact_email: "", is_active: true }).success).toBe(true);
-    expect(clientSchema.safeParse({ name: "Acme", contact_email: "nope", is_active: true }).success).toBe(false);
     expect(clientSchema.safeParse({ name: " ", is_active: true }).success).toBe(false);
+  });
+  it("requires at least one contact person, allows several and validates each", () => {
+    const base = { name: "Acme", is_active: true };
+    expect(clientSchema.safeParse(base).success).toBe(false); // no contacts at all
+    const none = clientSchema.safeParse({ ...base, contacts: [] });
+    expect(none.success).toBe(false);
+    expect(none.error!.issues[0].message).toBe("Add at least one contact person");
+    expect(clientSchema.safeParse({ ...base, contacts: [{ name: "Ada" }] }).success).toBe(true);
+    const two = { ...base, contacts: [{ name: "Ada", email: "ada@acme.example" }, { name: "Bo", email: "" }] };
+    expect(clientSchema.safeParse(two).success).toBe(true);
+    const bad = clientSchema.safeParse({ ...base, contacts: [{ name: "Ada" }, { name: "", email: "nope" }] });
+    expect(bad.success).toBe(false);
+    const paths = bad.error!.issues.map((i) => i.path.join("."));
+    expect(paths).toEqual(expect.arrayContaining(["contacts.1.name", "contacts.1.email"]));
   });
   it("enforces password strength and confirmation", () => {
     expect(passwordSchema.safeParse({ current_password: "x", new_password: "Abcdefgh12", confirm: "Abcdefgh12" }).success).toBe(true);

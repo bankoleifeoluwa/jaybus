@@ -5,7 +5,7 @@ import { ChevronLeft, Pencil } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Client, Project } from "@/lib/types";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, Table, TBody, TD, TH, THead, TR } from "@/components/ui/misc";
+import { Badge, Card, CardContent, CardHeader, CardTitle, Table, TBody, TD, TH, THead, TR } from "@/components/ui/misc";
 import { DefinitionList, EmptyState, PageHeader, ProgressBar, QueryState, StatusBadge } from "@/components/common";
 import { fmtDate, fmtPct } from "@/lib/format";
 import { ClientDialog } from "./ClientsPage";
@@ -23,9 +23,23 @@ export default function ClientDetailPage() {
           <PageHeader title={c.name} actions={<Button variant="outline" onClick={() => setEdit(true)}><Pencil /> Edit</Button>} />
           <div className="grid gap-6 lg:grid-cols-3">
             <Card>
-              <CardHeader><CardTitle>Contact</CardTitle></CardHeader>
+              <CardHeader><CardTitle>Contact persons</CardTitle></CardHeader>
               <CardContent>
-                <DefinitionList className="sm:grid-cols-1" items={[["Contact person", c.contact_name], ["Email", c.contact_email], ["Phone", c.contact_phone], ["Address", c.address], ["Internal notes", c.notes]]} />
+                {(c.contacts ?? []).length === 0 ? (
+                  <p className="mb-4 text-sm text-muted-foreground">This client has no contact person yet. Use Edit to add one (at least one is required).</p>
+                ) : (
+                  <ul className="mb-5 divide-y rounded-lg border">
+                    {c.contacts!.map((k, i) => (
+                      <li key={k.id ?? i} className="px-3 py-2.5 text-sm">
+                        <div className="flex items-center gap-2 font-medium">{k.name}{k.is_primary && <Badge tone="blue">Primary</Badge>}</div>
+                        {k.role && <div className="text-xs text-muted-foreground">{k.role}</div>}
+                        {k.email && <div><a className="text-primary hover:underline" href={`mailto:${k.email}`}>{k.email}</a></div>}
+                        {k.phone && <div className="text-slate-600">{k.phone}</div>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <DefinitionList className="sm:grid-cols-1" items={[["Address", c.address], ["Internal notes", c.notes]]} />
               </CardContent>
             </Card>
             <Card className="lg:col-span-2">

@@ -90,6 +90,21 @@ type Client struct {
 	CreatedAt    time.Time  `db:"created_at" json:"created_at"`
 	UpdatedAt    time.Time  `db:"updated_at" json:"updated_at"`
 	ProjectCount int        `db:"project_count" json:"project_count"`
+	ContactCount int        `db:"contact_count" json:"contact_count"`
+	// Contacts is loaded for single-client reads; ContactName/Email/Phone above describe the primary contact.
+	Contacts []ClientContact `db:"-" json:"contacts"`
+}
+
+// ClientContact is a contact person at a client. Position 0 / IsPrimary marks the primary contact.
+type ClientContact struct {
+	ID        uuid.UUID `db:"id" json:"id"`
+	ClientID  uuid.UUID `db:"client_id" json:"-"`
+	Name      string    `db:"name" json:"name"`
+	Role      string    `db:"role" json:"role"`
+	Email     string    `db:"email" json:"email"`
+	Phone     string    `db:"phone" json:"phone"`
+	IsPrimary bool      `db:"is_primary" json:"is_primary"`
+	Position  int       `db:"position" json:"-"`
 }
 
 type Project struct {
