@@ -50,6 +50,9 @@ func BootstrapAdmin(ctx context.Context, svc *service.Services, email, name, pas
 	if name == "" {
 		name = "Administrator"
 	}
+	if msg := security.ValidatePasswordStrength(password); msg != "" {
+		return false, fmt.Errorf("bootstrap administrator: BOOTSTRAP_ADMIN_PASSWORD %s (use at least 10 characters with an upper-case letter, a lower-case letter and a number, then redeploy)", msg)
+	}
 	if err := CreateAdmin(ctx, svc, email, name, password); err != nil {
 		return false, fmt.Errorf("bootstrap administrator: %w", err)
 	}

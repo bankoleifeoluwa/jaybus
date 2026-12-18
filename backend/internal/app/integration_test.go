@@ -33,6 +33,7 @@ import (
 	"github.com/company/projectsystem/internal/mailer"
 	"github.com/company/projectsystem/internal/models"
 	"github.com/company/projectsystem/internal/security"
+	"github.com/company/projectsystem/internal/seed"
 	"github.com/company/projectsystem/internal/service"
 	"github.com/company/projectsystem/internal/storage"
 	"github.com/company/projectsystem/internal/worker"
@@ -952,5 +953,36 @@ func TestEmailEnabledReportedWhenConfigured(t *testing.T) {
 	e := setup(t)
 	if r := e.client().must(200, "GET", "/api/v1/settings/public", nil); r.data()["email_enabled"] != true {
 		t.Fatalf("public settings should report email as enabled: %s", r.Raw)
+	}
+}
+
+func TestBootstrapAdmin(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	if _, err := e.pool.Exec(ctx, `DELETE FROM users`); err != nil { // simulate a brand-new deployment with no users
+		t.Fatal(err)
+	}
+	count := func() (n int) { _ = e.pool.QueryRow(ctx, `SELECT count(*) FROM users`).Scan(&n); return }
+
+	// A weak password is refused with a message naming the variable to fix, and creates nothing.
+	for _, weak := range []string{"", "short1A", "alllowercase123", "NOLOWERCASE123"} {
+		created, err := seed.BootstrapAdmin(ctx, e.svc, "owner@company.test", "Owner", weak)
+		if err == nil || created || !strings.Contains(err.Error(), "BOOTSTRAP_ADMIN_PASSWORD") {
+			t.Fatalf("weak password %q: created=%v err=%v", weak, created, err)
+		}
+	}
+	if count() != 0 {
+		t.Fatal("no user may be created with a weak password")
+	}
+
+	created, err := seed.BootstrapAdmin(ctx, e.svc, "owner@company.test", "Owner", "Str0ngBootstrapPass")
+	if err != nil || !created || count() != 1 {
+		t.Fatalf("strong password: created=%v err=%v users=%d", created, err, count())
+	}
+	e.login("owner@company.test", "Str0ngBootstrapPass") // the administrator can sign in
+
+	// Safe to leave configured: it never creates a second admin or touches existing accounts.
+	if created, err := seed.BootstrapAdmin(ctx, e.svc, "other@company.test", "Other", "An0therStrongPass"); err != nil || created || count() != 1 {
+		t.Fatalf("second run must do nothing: created=%v err=%v users=%d", created, err, count())
 	}
 }
