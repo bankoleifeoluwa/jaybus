@@ -96,9 +96,12 @@ fpdf panic on malformed PNG (images now normalised via Go decoders); chart entry
 * **Reports are generated synchronously** (pure Go, ~10 ms + photo fetch); move to a worker if reports grow large.
 * **ACTIVE projects whose forecast finish passes the plan are auto-flagged DELAYED** by the maintenance worker
   (system audit entry + notifications).
-* **Tasks and phases share one screen** ("Tasks & phases" tab): phases are expandable group rows with their own
-  weight, status, progress and edit/delete/add-task actions. The data model keeps phases as a level above tasks
-  because phase weights drive the weighted progress calculation. The old `/phases` URL redirects to the merged tab.
+* **Tasks and phases have separate tabs, and every phase must have at least one task.** A phase is created
+  together with its first task in one transaction (`first_task` is required; if the task is invalid nothing is
+  created). The last task of a phase cannot be moved to another phase, and moving a task moves its subtasks too.
+  Tasks cannot be deleted (cancel them), so a phase never becomes empty through normal use. Phases that were created
+  empty before this rule existed are left alone but flagged in the Phases tab. The tab list was briefly merged into
+  one "Tasks & phases" screen and then restored to the original two tabs by request.
 * **Every client must have at least one contact person**, and can have several (`client_contacts`, migration
   000002). The first is the primary contact used in lists and PDF reports. Enforced in the service layer (create
   needs a non-empty `contacts` list; an update may not leave a client with none) and in the form, which starts with

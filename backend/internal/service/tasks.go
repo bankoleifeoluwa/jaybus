@@ -197,43 +197,55 @@ func (s *TaskService) validateStructure(ctx context.Context, q database.DBTX, t 
 }
 
 func (s *TaskService) Create(ctx context.Context, actor models.Actor, projectID uuid.UUID, in TaskInput) (*models.Task, error) {
-	t := &models.Task{ProjectID: projectID, Status: models.TaskTodo, Priority: "NORMAL", Weight: 1, ClientVisible: true, CreatedBy: &actor.ID}
 	var id uuid.UUID
 	err := s.tx(ctx, func(tx pgx.Tx) error {
-		if _, err := requireManage(ctx, tx, actor, projectID); err != nil {
-			return err
-		}
-		if err := s.apply(t, in); err != nil {
-			return err
-		}
-		if err := s.validateStructure(ctx, tx, t); err != nil {
-			return err
-		}
-		if t.AssigneeID != nil {
-			if err := s.validateAssignee(ctx, tx, actor, projectID, *t.AssigneeID); err != nil {
-				return err
-			}
-		}
-		s.normaliseStatus(t, t.Status)
-		if err := repository.InsertTask(ctx, tx, t); err != nil {
+		t, err := s.createInTx(ctx, tx, actor, projectID, in)
+		if err != nil {
 			return err
 		}
 		id = t.ID
-		if err := writeAudit(ctx, tx, auditEntry{Actor: &actor, Action: "task.created", EntityType: "task", EntityID: &t.ID, ProjectID: &projectID, After: taskAuditView(t)}); err != nil {
-			return err
-		}
-		if t.AssigneeID != nil && *t.AssigneeID != actor.ID {
-			if err := enqueue(ctx, tx, EvtTaskAssigned, "task", &t.ID, &projectID, map[string]any{"assignee_id": t.AssigneeID, "title": t.Title}); err != nil {
-				return err
-			}
-		}
-		_, err := s.progress.Recalculate(ctx, tx, projectID, "task_created")
-		return err
+		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	return repository.TaskByID(ctx, s.DB, id)
+}
+
+// createInTx validates and inserts a task, with its audit record, assignment event and progress recalculation,
+// inside the caller's transaction (also used to create a phase's first task atomically with the phase).
+func (s *TaskService) createInTx(ctx context.Context, tx pgx.Tx, actor models.Actor, projectID uuid.UUID, in TaskInput) (*models.Task, error) {
+	t := &models.Task{ProjectID: projectID, Status: models.TaskTodo, Priority: "NORMAL", Weight: 1, ClientVisible: true, CreatedBy: &actor.ID}
+	if _, err := requireManage(ctx, tx, actor, projectID); err != nil {
+		return nil, err
+	}
+	if err := s.apply(t, in); err != nil {
+		return nil, err
+	}
+	if err := s.validateStructure(ctx, tx, t); err != nil {
+		return nil, err
+	}
+	if t.AssigneeID != nil {
+		if err := s.validateAssignee(ctx, tx, actor, projectID, *t.AssigneeID); err != nil {
+			return nil, err
+		}
+	}
+	s.normaliseStatus(t, t.Status)
+	if err := repository.InsertTask(ctx, tx, t); err != nil {
+		return nil, err
+	}
+	if err := writeAudit(ctx, tx, auditEntry{Actor: &actor, Action: "task.created", EntityType: "task", EntityID: &t.ID, ProjectID: &projectID, After: taskAuditView(t)}); err != nil {
+		return nil, err
+	}
+	if t.AssigneeID != nil && *t.AssigneeID != actor.ID {
+		if err := enqueue(ctx, tx, EvtTaskAssigned, "task", &t.ID, &projectID, map[string]any{"assignee_id": t.AssigneeID, "title": t.Title}); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := s.progress.Recalculate(ctx, tx, projectID, "task_created"); err != nil {
+		return nil, err
+	}
+	return t, nil
 }
 
 func (s *TaskService) apply(t *models.Task, in TaskInput) error {
@@ -363,6 +375,17 @@ func (s *TaskService) Update(ctx context.Context, actor models.Actor, id uuid.UU
 				return err
 			}
 		}
+		phaseChanged := before.PhaseID != t.PhaseID
+		if phaseChanged {
+			left, err := repository.CountPhaseTasksExcluding(ctx, tx, before.PhaseID, t.ID)
+			if err != nil {
+				return err
+			}
+			if left == 0 {
+				return httpx.Unprocessable("VALIDATION_FAILED", "A phase must keep at least one task",
+					map[string]any{"phase_id": "moving this task would leave the phase \u201c" + before.PhaseName + "\u201d without any task; add another task to it first"})
+			}
+		}
 		if t.AssigneeID != nil && (before.AssigneeID == nil || *before.AssigneeID != *t.AssigneeID) {
 			if err := s.validateAssignee(ctx, tx, actor, t.ProjectID, *t.AssigneeID); err != nil {
 				return err
@@ -375,6 +398,11 @@ func (s *TaskService) Update(ctx context.Context, actor models.Actor, id uuid.UU
 		t.UpdatedBy = &actor.ID
 		if err := repository.UpdateTask(ctx, tx, t); err != nil {
 			return err
+		}
+		if phaseChanged {
+			if err := repository.MoveSubtasks(ctx, tx, t.ID, t.PhaseID); err != nil {
+				return err
+			}
 		}
 		if datesChanged {
 			if _, err := s.schedule.applyInTx(ctx, tx, actor, t.ProjectID, []DateChange{{TaskID: t.ID, StartDate: newStart, DueDate: newDue}}, in.Cascade); err != nil {

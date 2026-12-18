@@ -76,6 +76,7 @@ func New(d *Deps) *Services {
 	s.Phases = &PhaseService{Deps: d, progress: s.Progress}
 	s.Schedule = &ScheduleService{Deps: d}
 	s.Tasks = &TaskService{Deps: d, progress: s.Progress, schedule: s.Schedule}
+	s.Phases.tasks = s.Tasks
 	s.Baselines = &BaselineService{d}
 	s.Milestones = &MilestoneService{d}
 	s.Sharing = &SharingService{d}

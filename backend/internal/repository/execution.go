@@ -58,16 +58,16 @@ func ListProjectTasks(ctx context.Context, q database.DBTX, projectID uuid.UUID)
 }
 
 type TaskFilter struct {
-	ProjectIDs   []uuid.UUID
-	AssigneeID   *uuid.UUID
-	Statuses     []string
-	OverdueAsOf  *models.Date
-	DueBefore    *models.Date
-	DueAfter     *models.Date
-	VisibleSQL   func(param string) string
-	ViewerID     uuid.UUID
+	ProjectIDs      []uuid.UUID
+	AssigneeID      *uuid.UUID
+	Statuses        []string
+	OverdueAsOf     *models.Date
+	DueBefore       *models.Date
+	DueAfter        *models.Date
+	VisibleSQL      func(param string) string
+	ViewerID        uuid.UUID
 	ExcludeArchived bool
-	Limit        int
+	Limit           int
 }
 
 func ListTasks(ctx context.Context, q database.DBTX, f TaskFilter) ([]models.Task, error) {
@@ -126,6 +126,17 @@ func UpdateTaskDates(ctx context.Context, q database.DBTX, id uuid.UUID, start, 
 
 func CountPhaseTasks(ctx context.Context, q database.DBTX, phaseID uuid.UUID) (int, error) {
 	return count(ctx, q, `SELECT count(*) FROM tasks WHERE phase_id=$1`, phaseID)
+}
+
+// CountPhaseTasksExcluding counts the tasks in a phase other than taskID and taskID's own subtasks.
+func CountPhaseTasksExcluding(ctx context.Context, q database.DBTX, phaseID, taskID uuid.UUID) (int, error) {
+	return count(ctx, q, `SELECT count(*) FROM tasks WHERE phase_id=$1 AND id<>$2 AND parent_task_id IS DISTINCT FROM $2`, phaseID, taskID)
+}
+
+// MoveSubtasks keeps subtasks in the same phase as their parent.
+func MoveSubtasks(ctx context.Context, q database.DBTX, parentID, phaseID uuid.UUID) error {
+	_, err := q.Exec(ctx, `UPDATE tasks SET phase_id=$2, updated_at=now() WHERE parent_task_id=$1 AND phase_id<>$2`, parentID, phaseID)
+	return err
 }
 
 func CountSubtasks(ctx context.Context, q database.DBTX, taskID uuid.UUID) (int, error) {

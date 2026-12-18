@@ -129,27 +129,32 @@ func Run(ctx context.Context, svc *service.Services, log *slog.Logger) (err erro
 	// ---- Project 1: substation upgrade (active, with baseline) ----
 	pr1, err := svc.Projects.Create(ctx, A, service.ProjectInput{Name: p("33kV Substation Upgrade"), ClientID: &c1.ID, ManagerID: &pm1.ID,
 		Description: p("Replacement of switchgear and transformers at the Ikeja substation, including civil works and commissioning."),
-		StartDate: &start, PlannedEndDate: p(start.AddDays(120)), Status: p("ACTIVE"), Priority: p("HIGH"), Location: p("Ikeja, Lagos"),
+		StartDate:   &start, PlannedEndDate: p(start.AddDays(120)), Status: p("ACTIVE"), Priority: p("HIGH"), Location: p("Ikeja, Lagos"),
 		Budget: p(185000000.0), Currency: p("NGN"), MemberIDs: []uuid.UUID{s1.ID, s2.ID, s3.ID}})
 	if err != nil {
 		return err
 	}
-	ph := func(a models.Actor, pid uuid.UUID, name string, w float64, s, e models.Date) *models.Phase {
-		x, err := svc.Phases.Create(ctx, a, pid, service.PhaseInput{Name: &name, Weight: &w, StartDate: &s, EndDate: &e})
-		if err != nil {
-			panic(err)
-		}
-		return x
-	}
-	tk := func(a models.Actor, pid, phase uuid.UUID, title string, assignee *uuid.UUID, w float64, s, e models.Date, pct int, status string) *models.Task {
-		in := service.TaskInput{PhaseID: &phase, Title: &title, AssigneeID: assignee, Weight: &w, StartDate: &s, DueDate: &e, CompletionPct: &pct, Status: &status}
+	// spec describes a task; phases are created together with their first task (every phase needs at least one).
+	spec := func(title string, assignee *uuid.UUID, w float64, s, e models.Date, pct int, status string) service.TaskInput {
+		in := service.TaskInput{Title: &title, AssigneeID: assignee, Weight: &w, StartDate: &s, DueDate: &e, CompletionPct: &pct, Status: &status}
 		if status == models.TaskCompleted {
 			done := e
 			in.ActualCompletionDate = &done // realistic history: finished on its due date
 		}
+		return in
+	}
+	ph := func(a models.Actor, pid uuid.UUID, name string, w float64, s, e models.Date, first service.TaskInput) (*models.Phase, *models.Task) {
+		x, err := svc.Phases.Create(ctx, a, pid, service.PhaseInput{Name: &name, Weight: &w, StartDate: &s, EndDate: &e, FirstTask: &first})
+		if err != nil {
+			panic(fmt.Sprintf("seed phase %s: %v", name, err))
+		}
+		return x.Phase, x.FirstTask
+	}
+	tk := func(a models.Actor, pid, phase uuid.UUID, in service.TaskInput) *models.Task {
+		in.PhaseID = &phase
 		t, err := svc.Tasks.Create(ctx, a, pid, in)
 		if err != nil {
-			panic(fmt.Sprintf("seed task %s: %v", title, err))
+			panic(fmt.Sprintf("seed task %s: %v", *in.Title, err))
 		}
 		return t
 	}
@@ -158,21 +163,17 @@ func Run(ctx context.Context, svc *service.Services, log *slog.Logger) (err erro
 			err = fmt.Errorf("seed failed: %v", r)
 		}
 	}()
-	p1a := ph(PM1, pr1.ID, "Site survey & design", 15, start, start.AddDays(20))
-	p1b := ph(PM1, pr1.ID, "Procurement", 30, start.AddDays(10), start.AddDays(60))
-	p1c := ph(PM1, pr1.ID, "Installation", 40, start.AddDays(55), start.AddDays(105))
-	p1d := ph(PM1, pr1.ID, "Testing & commissioning", 15, start.AddDays(100), start.AddDays(120))
-	t1 := tk(PM1, pr1.ID, p1a.ID, "Site inspection", &s1.ID, 20, start, start.AddDays(6), 100, "COMPLETED")
-	t2 := tk(PM1, pr1.ID, p1a.ID, "Single-line diagram & design approval", &s1.ID, 30, start.AddDays(7), start.AddDays(20), 100, "COMPLETED")
-	t3 := tk(PM1, pr1.ID, p1b.ID, "Switchgear purchase order", &s3.ID, 30, start.AddDays(21), start.AddDays(35), 100, "COMPLETED")
-	t4 := tk(PM1, pr1.ID, p1b.ID, "Transformer delivery", &s3.ID, 40, start.AddDays(36), start.AddDays(60), 50, "IN_PROGRESS")
-	t5 := tk(PM1, pr1.ID, p1b.ID, "Cable & accessories delivery", &s3.ID, 30, start.AddDays(30), today.AddDays(-3), 70, "IN_PROGRESS")
-	t6 := tk(PM1, pr1.ID, p1c.ID, "Civil works: plinths & trenches", &s1.ID, 30, start.AddDays(55), start.AddDays(75), 0, "TODO")
-	t7 := tk(PM1, pr1.ID, p1c.ID, "Switchgear installation", &s2.ID, 40, start.AddDays(76), start.AddDays(95), 0, "TODO")
-	t8 := tk(PM1, pr1.ID, p1c.ID, "Transformer installation", &s2.ID, 30, start.AddDays(76), start.AddDays(105), 0, "TODO")
-	t9 := tk(PM1, pr1.ID, p1d.ID, "Protection relay testing", &s2.ID, 50, start.AddDays(106), start.AddDays(114), 0, "TODO")
-	t10 := tk(PM1, pr1.ID, p1d.ID, "Energisation & handover", &s1.ID, 50, start.AddDays(115), start.AddDays(120), 0, "TODO")
-	sub := tk(PM1, pr1.ID, p1c.ID, "Site mobilisation checklist", &s1.ID, 1, start.AddDays(55), start.AddDays(57), 0, "TODO")
+	p1a, t1 := ph(PM1, pr1.ID, "Site survey & design", 15, start, start.AddDays(20), spec("Site inspection", &s1.ID, 20, start, start.AddDays(6), 100, "COMPLETED"))
+	t2 := tk(PM1, pr1.ID, p1a.ID, spec("Single-line diagram & design approval", &s1.ID, 30, start.AddDays(7), start.AddDays(20), 100, "COMPLETED"))
+	p1b, t3 := ph(PM1, pr1.ID, "Procurement", 30, start.AddDays(10), start.AddDays(60), spec("Switchgear purchase order", &s3.ID, 30, start.AddDays(21), start.AddDays(35), 100, "COMPLETED"))
+	t4 := tk(PM1, pr1.ID, p1b.ID, spec("Transformer delivery", &s3.ID, 40, start.AddDays(36), start.AddDays(60), 50, "IN_PROGRESS"))
+	t5 := tk(PM1, pr1.ID, p1b.ID, spec("Cable & accessories delivery", &s3.ID, 30, start.AddDays(30), today.AddDays(-3), 70, "IN_PROGRESS"))
+	p1c, t6 := ph(PM1, pr1.ID, "Installation", 40, start.AddDays(55), start.AddDays(105), spec("Civil works: plinths & trenches", &s1.ID, 30, start.AddDays(55), start.AddDays(75), 0, "TODO"))
+	t7 := tk(PM1, pr1.ID, p1c.ID, spec("Switchgear installation", &s2.ID, 40, start.AddDays(76), start.AddDays(95), 0, "TODO"))
+	t8 := tk(PM1, pr1.ID, p1c.ID, spec("Transformer installation", &s2.ID, 30, start.AddDays(76), start.AddDays(105), 0, "TODO"))
+	p1d, t9 := ph(PM1, pr1.ID, "Testing & commissioning", 15, start.AddDays(100), start.AddDays(120), spec("Protection relay testing", &s2.ID, 50, start.AddDays(106), start.AddDays(114), 0, "TODO"))
+	t10 := tk(PM1, pr1.ID, p1d.ID, spec("Energisation & handover", &s1.ID, 50, start.AddDays(115), start.AddDays(120), 0, "TODO"))
+	sub := tk(PM1, pr1.ID, p1c.ID, spec("Site mobilisation checklist", &s1.ID, 1, start.AddDays(55), start.AddDays(57), 0, "TODO"))
 	_, _ = svc.Tasks.Update(ctx, PM1, sub.ID, service.TaskInput{ParentTaskID: &t6.ID})
 	for _, d := range [][3]any{{t1, t2, "FS"}, {t2, t3, "FS"}, {t3, t4, "FS"}, {t4, t8, "FS"}, {t6, t7, "FS"}, {t6, t8, "FS"}, {t7, t9, "FS"}, {t8, t9, "FS"}, {t9, t10, "FS"}, {t5, t6, "SS"}} {
 		pred, succ := d[0].(*models.Task), d[1].(*models.Task)
@@ -214,10 +215,8 @@ func Run(ctx context.Context, svc *service.Services, log *slog.Logger) (err erro
 	if err != nil {
 		return err
 	}
-	q1 := ph(PM2, pr2.ID, "Design", 20, s2start, s2start.AddDays(14))
-	q2 := ph(PM2, pr2.ID, "Installation", 80, s2start.AddDays(15), s2start.AddDays(60))
-	tk(PM2, pr2.ID, q1.ID, "Racking layout", &s2.ID, 1, s2start, s2start.AddDays(10), 0, "TODO")
-	tk(PM2, pr2.ID, q2.ID, "LED high-bay installation", &s2.ID, 1, s2start.AddDays(15), s2start.AddDays(45), 0, "TODO")
+	ph(PM2, pr2.ID, "Design", 20, s2start, s2start.AddDays(14), spec("Racking layout", &s2.ID, 1, s2start, s2start.AddDays(10), 0, "TODO"))
+	ph(PM2, pr2.ID, "Installation", 80, s2start.AddDays(15), s2start.AddDays(60), spec("LED high-bay installation", &s2.ID, 1, s2start.AddDays(15), s2start.AddDays(45), 0, "TODO"))
 	_, _ = svc.Milestones.Create(ctx, PM2, pr2.ID, service.MilestoneInput{Title: p("Layout approved"), TargetDate: p(s2start.AddDays(14)), RequiresApproval: p(true)})
 
 	// ---- Project 3: completed ----
@@ -227,9 +226,8 @@ func Run(ctx context.Context, svc *service.Services, log *slog.Logger) (err erro
 	if err != nil {
 		return err
 	}
-	r1 := ph(PM2, pr3.ID, "Delivery", 1, s3start, s3start.AddDays(90))
-	tk(PM2, pr3.ID, r1.ID, "Panel & inverter installation", &s2.ID, 1, s3start, s3start.AddDays(80), 100, "COMPLETED")
-	tk(PM2, pr3.ID, r1.ID, "Grid-tie commissioning", &s2.ID, 1, s3start.AddDays(81), s3start.AddDays(88), 100, "COMPLETED")
+	r1, _ := ph(PM2, pr3.ID, "Delivery", 1, s3start, s3start.AddDays(90), spec("Panel & inverter installation", &s2.ID, 1, s3start, s3start.AddDays(80), 100, "COMPLETED"))
+	tk(PM2, pr3.ID, r1.ID, spec("Grid-tie commissioning", &s2.ID, 1, s3start.AddDays(81), s3start.AddDays(88), 100, "COMPLETED"))
 	_, _ = svc.Projects.Update(ctx, PM2, pr3.ID, service.ProjectInput{Status: p("COMPLETED"), ActualEndDate: p(s3start.AddDays(92))})
 
 	fmt.Println("==================================================================")

@@ -159,6 +159,13 @@ components:
         weight: { type: number, minimum: 0 }
         status: { type: string, enum: [NOT_STARTED, IN_PROGRESS, COMPLETED, ON_HOLD, CANCELLED] }
         progress: { type: number }
+    PhaseCreate:
+      allOf:
+        - $ref: "#/components/schemas/Phase"
+        - type: object
+          required: [first_task]
+          properties:
+            first_task: { $ref: "#/components/schemas/TaskInput" }
     Task:
       type: object
       properties:
@@ -381,7 +388,12 @@ paths:
   /projects/{id}/phases:
     parameters: [{ $ref: "#/components/parameters/id" }]
     get: { tags: [Execution], summary: Phases with computed progress, responses: { "200": { description: Phases } } }
-    post: { tags: [Execution], summary: Create phase, requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Phase" } } } }, responses: { "201": { description: Created } } }
+    post:
+      tags: [Execution]
+      summary: Create a phase together with its first task (every phase must have at least one task)
+      description: "`first_task` is required. The phase and task are created in one transaction; if the task is invalid nothing is created and field errors are prefixed with `first_task.`. The response is the phase plus a `first_task` object."
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/PhaseCreate" } } } }
+      responses: { "201": { description: Created }, "422": { $ref: "#/components/responses/Error" } }
   /phases/{id}:
     parameters: [{ $ref: "#/components/parameters/id" }]
     patch: { tags: [Execution], summary: Update phase (weight changes trigger recalculation), responses: { "200": { description: Updated } } }
@@ -395,7 +407,7 @@ paths:
   /tasks/{id}:
     parameters: [{ $ref: "#/components/parameters/id" }]
     get: { tags: [Execution], summary: Task detail with subtasks and dependencies, responses: { "200": { description: Task detail } } }
-    patch: { tags: [Execution], summary: Update task (see TaskInput for staff limits), requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/TaskInput" } } } }, responses: { "200": { description: Updated }, "403": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } }
+    patch: { tags: [Execution], summary: "Update task (see TaskInput for staff limits). A task cannot be moved out of a phase if it is that phase's only task (422); subtasks follow their parent.", requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/TaskInput" } } } }, responses: { "200": { description: Updated }, "403": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } }
   /tasks/{id}/dependencies:
     parameters: [{ $ref: "#/components/parameters/id" }]
     post: { tags: [Execution], summary: "Add predecessor to task {id} (cycle-checked)", requestBody: { content: { application/json: { schema: { type: object, properties: { predecessor_id: { type: string, format: uuid }, type: { type: string, enum: [FS, SS, FF, SF] }, lag_days: { type: integer }, cascade: { type: boolean } } } } } }, responses: { "201": { description: Created }, "422": { $ref: "#/components/responses/Error" } } }

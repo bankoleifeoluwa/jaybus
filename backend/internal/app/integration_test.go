@@ -270,6 +270,18 @@ func (e *env) world() *world {
 	return w
 }
 
+// newPhase creates a phase together with its first task (every phase must have at least one task) and returns
+// the phase id and the first task's id.
+func newPhase(c *client, projectID, name string, weight float64, first map[string]any) (phaseID, firstTaskID string) {
+	body := map[string]any{"name": name, "first_task": first}
+	if weight > 0 {
+		body["weight"] = weight
+	}
+	r := c.must(201, "POST", "/api/v1/projects/"+projectID+"/phases", body)
+	ft, _ := r.data()["first_task"].(map[string]any)
+	return str(r.data(), "id"), str(ft, "id")
+}
+
 // ---------------------------------------------------------------------------
 
 func TestAuthentication(t *testing.T) {
@@ -350,10 +362,7 @@ func TestRolePermissions(t *testing.T) {
 	if r := w.pm2.req("POST", "/api/v1/projects/"+w.projectID+"/phases", map[string]any{"name": "P"}); r.Status != 404 {
 		t.Fatalf("other pm: %d", r.Status)
 	}
-	ph := w.pm.must(201, "POST", "/api/v1/projects/"+w.projectID+"/phases", map[string]any{"name": "Build", "weight": 1}).data()
-	task := w.pm.must(201, "POST", "/api/v1/projects/"+w.projectID+"/tasks", map[string]any{"phase_id": ph["id"], "title": "Dig", "assignee_id": w.staffID,
-		"start_date": "2026-01-05", "due_date": "2026-01-20", "weight": 5}).data()
-	tid := str(task, "id")
+	_, tid := newPhase(w.pm, w.projectID, "Build", 1, map[string]any{"title": "Dig", "assignee_id": w.staffID, "start_date": "2026-01-05", "due_date": "2026-01-20", "weight": 5})
 	// Assignee may update status/progress only.
 	w.staff.must(200, "PATCH", "/api/v1/tasks/"+tid, map[string]any{"completion_pct": 40})
 	if r := w.staff.req("PATCH", "/api/v1/tasks/"+tid, map[string]any{"weight": 50}); r.Status != 403 {
@@ -393,12 +402,11 @@ func TestProgressEngineAndAdjustments(t *testing.T) {
 	e := setup(t)
 	w := e.world()
 	base := "/api/v1/projects/" + w.projectID
-	ph := str(w.pm.must(201, "POST", base+"/phases", map[string]any{"name": "Main", "weight": 100}).data(), "id")
+	ph, _ := newPhase(w.pm, w.projectID, "Main", 100, map[string]any{"title": "Site inspection", "weight": 20, "completion_pct": 100, "start_date": "2026-01-05", "due_date": "2026-02-05", "assignee_id": w.staffID})
 	mk := func(title string, weight float64, pct int) string {
 		return str(w.pm.must(201, "POST", base+"/tasks", map[string]any{"phase_id": ph, "title": title, "weight": weight, "completion_pct": pct,
 			"start_date": "2026-01-05", "due_date": "2026-02-05", "assignee_id": w.staffID}).data(), "id")
 	}
-	mk("Site inspection", 20, 100)
 	mk("Procurement", 30, 100)
 	delivery := mk("Equipment delivery", 20, 50)
 	install := mk("Installation", 20, 0)
@@ -449,7 +457,7 @@ func TestProgressEngineAndAdjustments(t *testing.T) {
 		t.Fatal("adjustment history must be retained")
 	}
 	// Phase weights: add a second, empty phase with equal weight → 87.5 × 100/200 = 43.75
-	w.pm.must(201, "POST", base+"/phases", map[string]any{"name": "Future", "weight": 100})
+	newPhase(w.pm, w.projectID, "Future", 100, map[string]any{"title": "Future work", "start_date": "2026-03-01", "due_date": "2026-03-10"})
 	prog = w.pm.must(200, "GET", base+"/progress", nil).data()
 	if num(prog, "calculated_progress") != 43.75 {
 		t.Fatalf("after adding phase: %+v", prog)
@@ -460,11 +468,10 @@ func TestDependenciesSchedulingAndBaseline(t *testing.T) {
 	e := setup(t)
 	w := e.world()
 	base := "/api/v1/projects/" + w.projectID
-	ph := str(w.pm.must(201, "POST", base+"/phases", map[string]any{"name": "Main"}).data(), "id")
+	ph, a := newPhase(w.pm, w.projectID, "Main", 0, map[string]any{"title": "A", "start_date": "2026-02-01", "due_date": "2026-02-05"})
 	mk := func(title, s, d string) string {
 		return str(w.pm.must(201, "POST", base+"/tasks", map[string]any{"phase_id": ph, "title": title, "start_date": s, "due_date": d}).data(), "id")
 	}
-	a := mk("A", "2026-02-01", "2026-02-05")
 	b := mk("B", "2026-02-06", "2026-02-10")
 	c := mk("C", "2026-02-11", "2026-02-12")
 	w.pm.must(201, "POST", "/api/v1/tasks/"+b+"/dependencies", map[string]any{"predecessor_id": a, "type": "FS"})
@@ -526,9 +533,7 @@ func TestClientSharingFlow(t *testing.T) {
 	w := e.world()
 	ctx := context.Background()
 	base := "/api/v1/projects/" + w.projectID
-	ph := str(w.pm.must(201, "POST", base+"/phases", map[string]any{"name": "Main"}).data(), "id")
-	task := str(w.pm.must(201, "POST", base+"/tasks", map[string]any{"phase_id": ph, "title": "Visible task", "assignee_id": w.staffID,
-		"start_date": "2026-01-05", "due_date": "2026-01-20", "weight": 1}).data(), "id")
+	ph, task := newPhase(w.pm, w.projectID, "Main", 0, map[string]any{"title": "Visible task", "assignee_id": w.staffID, "start_date": "2026-01-05", "due_date": "2026-01-20", "weight": 1})
 	w.pm.must(201, "POST", base+"/tasks", map[string]any{"phase_id": ph, "title": "Hidden internal task", "client_visible": false, "start_date": "2026-01-05", "due_date": "2026-01-20"})
 	w.staff.must(201, "POST", "/api/v1/tasks/"+task+"/comments", map[string]any{"body": "INTERNAL-SECRET-COMMENT about supplier margins"})
 	pub := w.pm.upload(base+"/documents", map[string]string{"title": "Method statement", "category": "TECHNICAL_DOCUMENT", "client_visible": "true"}, "method.pdf", pdfBytes)
@@ -724,8 +729,7 @@ func TestDocumentPermissionsAndAudit(t *testing.T) {
 	w := e.world()
 	ctx := context.Background()
 	base := "/api/v1/projects/" + w.projectID
-	ph := str(w.pm.must(201, "POST", base+"/phases", map[string]any{"name": "Main"}).data(), "id")
-	mine := str(w.pm.must(201, "POST", base+"/tasks", map[string]any{"phase_id": ph, "title": "Mine", "assignee_id": w.staffID, "start_date": "2026-01-05", "due_date": "2026-01-20"}).data(), "id")
+	ph, mine := newPhase(w.pm, w.projectID, "Main", 0, map[string]any{"title": "Mine", "assignee_id": w.staffID, "start_date": "2026-01-05", "due_date": "2026-01-20"})
 	theirs := str(w.pm.must(201, "POST", base+"/tasks", map[string]any{"phase_id": ph, "title": "Theirs", "assignee_id": w.staff2ID, "start_date": "2026-01-05", "due_date": "2026-01-20"}).data(), "id")
 	// Staff can upload evidence to their own task (forced internal), not to others' or to the project.
 	ev := w.staff.upload(base+"/documents", map[string]string{"task_id": mine, "client_visible": "true"}, "evidence.jpg", append([]byte("\xff\xd8\xff\xe0\x00\x10JFIF\x00"), make([]byte, 64)...))
@@ -781,8 +785,7 @@ func TestReportsDashboardAndArchive(t *testing.T) {
 	e := setup(t)
 	w := e.world()
 	base := "/api/v1/projects/" + w.projectID
-	ph := str(w.pm.must(201, "POST", base+"/phases", map[string]any{"name": "Main"}).data(), "id")
-	tid := str(w.pm.must(201, "POST", base+"/tasks", map[string]any{"phase_id": ph, "title": "Work", "start_date": "2026-01-05", "due_date": "2026-01-10"}).data(), "id")
+	_, tid := newPhase(w.pm, w.projectID, "Main", 0, map[string]any{"title": "Work", "start_date": "2026-01-05", "due_date": "2026-01-10"})
 	w.pm.must(200, "PATCH", "/api/v1/tasks/"+tid, map[string]any{"status": "COMPLETED", "actual_completion_date": time.Now().Format("2006-01-02")})
 	w.pm.upload(base+"/documents", map[string]string{"title": "Progress photo", "client_visible": "true"}, "p.png", pngBytes)
 	w.pm.must(201, "POST", base+"/expenses", map[string]any{"category": "MATERIALS", "description": "Pipes", "amount": 2500.5, "transaction_date": "2026-01-10"})
@@ -926,8 +929,7 @@ func TestEmailIsOptional(t *testing.T) {
 
 	// Staff opt in to email, a client link asks for notification emails, and events happen.
 	w.staff.must(200, "PUT", "/api/v1/notifications/preferences", []map[string]any{{"type": "TASK_ASSIGNED", "in_app": true, "email": true}})
-	ph := str(w.pm.must(201, "POST", base+"/phases", map[string]any{"name": "Main"}).data(), "id")
-	w.pm.must(201, "POST", base+"/tasks", map[string]any{"phase_id": ph, "title": "Dig", "assignee_id": w.staffID, "start_date": "2026-01-05", "due_date": "2026-01-20"})
+	newPhase(w.pm, w.projectID, "Main", 0, map[string]any{"title": "Dig", "assignee_id": w.staffID, "start_date": "2026-01-05", "due_date": "2026-01-20"})
 	w.pm.must(201, "POST", base+"/share-links", map[string]any{"notify_email": "client@acme.example"})
 	w.pm.must(201, "POST", base+"/updates", map[string]any{"title": "Weekly", "period_start": "2026-01-01", "period_end": "2026-01-07", "client_visible": true, "publish": true})
 
@@ -1022,5 +1024,64 @@ func TestDefaultCompanyNameIsJaybusAndCustomNamesSurviveMigration(t *testing.T) 
 	}
 	if name() != "Jaybus" {
 		t.Fatalf("the placeholder name should become Jaybus, got %q", name())
+	}
+}
+
+// Every phase must have at least one task: it is created together with its first task, and the last task cannot be
+// moved out of it.
+func TestEveryPhaseHasAtLeastOneTask(t *testing.T) {
+	e := setup(t)
+	w := e.world()
+	base := "/api/v1/projects/" + w.projectID
+	phaseCount := func() int { return len(w.pm.must(200, "GET", base+"/phases", nil).list()) }
+	taskCount := func() int { return len(w.pm.must(200, "GET", base+"/tasks", nil).list()) }
+
+	// A phase without a first task is refused, and nothing is created.
+	r := w.pm.req("POST", base+"/phases", map[string]any{"name": "Empty"})
+	if r.Status != 422 || r.errCode() != "VALIDATION_FAILED" || !strings.Contains(string(r.Raw), "first_task") {
+		t.Fatalf("phase without a task: %d %s", r.Status, r.Raw)
+	}
+	// An invalid first task rolls the whole thing back (no half-created phase) and names the faulty field.
+	r = w.pm.req("POST", base+"/phases", map[string]any{"name": "Broken", "first_task": map[string]any{"title": "No dates"}})
+	if r.Status != 422 || !strings.Contains(string(r.Raw), "first_task.start_date") {
+		t.Fatalf("invalid first task: %d %s", r.Status, r.Raw)
+	}
+	if phaseCount() != 0 || taskCount() != 0 {
+		t.Fatalf("a rejected phase must leave nothing behind: %d phases, %d tasks", phaseCount(), taskCount())
+	}
+	// People without access still just get "not found", never validation details.
+	if r := w.pm2.req("POST", base+"/phases", map[string]any{"name": "Nope"}); r.Status != 404 {
+		t.Fatalf("no access: %d", r.Status)
+	}
+
+	// Creating a phase creates its first task atomically and returns both; progress counts it.
+	a, a1 := newPhase(w.pm, w.projectID, "Design", 1, map[string]any{"title": "Survey", "start_date": "2026-01-05", "due_date": "2026-01-10", "weight": 2})
+	b, _ := newPhase(w.pm, w.projectID, "Build", 1, map[string]any{"title": "Dig", "start_date": "2026-01-11", "due_date": "2026-01-20"})
+	if phaseCount() != 2 || taskCount() != 2 {
+		t.Fatalf("expected 2 phases and 2 tasks, got %d and %d", phaseCount(), taskCount())
+	}
+	got := w.pm.must(200, "GET", "/api/v1/tasks/"+a1, nil).data()
+	if str(got, "phase_id") != a || str(got, "title") != "Survey" {
+		t.Fatalf("first task should belong to the new phase: %v", got)
+	}
+
+	// The only task of a phase cannot be moved out of it ...
+	r = w.pm.req("PATCH", "/api/v1/tasks/"+a1, map[string]any{"phase_id": b})
+	if r.Status != 422 || !strings.Contains(string(r.Raw), "without any task") {
+		t.Fatalf("moving the last task out of a phase: %d %s", r.Status, r.Raw)
+	}
+	if str(w.pm.must(200, "GET", "/api/v1/tasks/"+a1, nil).data(), "phase_id") != a {
+		t.Fatal("a refused move must not change the task")
+	}
+	// ... but once the phase has another task, it can be (and its subtasks follow it).
+	a2 := str(w.pm.must(201, "POST", base+"/tasks", map[string]any{"phase_id": a, "title": "Report", "start_date": "2026-01-05", "due_date": "2026-01-10"}).data(), "id")
+	sub := str(w.pm.must(201, "POST", base+"/tasks", map[string]any{"phase_id": a, "parent_task_id": a1, "title": "Sub", "start_date": "2026-01-06", "due_date": "2026-01-07"}).data(), "id")
+	w.pm.must(200, "PATCH", "/api/v1/tasks/"+a1, map[string]any{"phase_id": b})
+	if str(w.pm.must(200, "GET", "/api/v1/tasks/"+a1, nil).data(), "phase_id") != b || str(w.pm.must(200, "GET", "/api/v1/tasks/"+sub, nil).data(), "phase_id") != b {
+		t.Fatal("the task and its subtask should now be in the other phase")
+	}
+	// Now "Design" holds only "Report" again, which therefore cannot leave either.
+	if r := w.pm.req("PATCH", "/api/v1/tasks/"+a2, map[string]any{"phase_id": b}); r.Status != 422 {
+		t.Fatalf("last remaining task: %d", r.Status)
 	}
 }

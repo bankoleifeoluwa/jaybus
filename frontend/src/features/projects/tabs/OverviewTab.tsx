@@ -283,7 +283,7 @@ export default function OverviewTab({ project, perms }: TabProps) {
                   </div>
                   <h4 className="mb-2 mt-6 text-xs font-semibold uppercase tracking-wide text-muted-foreground">By phase</h4>
                   <div className="space-y-2.5">
-                    {pv.phases.length === 0 && <p className="text-sm text-muted-foreground">No phases yet. <Link to="tasks" className="text-primary hover:underline">Add phases and tasks</Link> to start tracking progress.</p>}
+                    {pv.phases.length === 0 && <p className="text-sm text-muted-foreground">No phases yet. <Link to="phases" className="text-primary hover:underline">Add phases</Link> to start tracking progress.</p>}
                     {pv.phases.map((ph) => (
                       <div key={ph.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 sm:grid-cols-[14rem_minmax(0,1fr)_5rem]">
                         <div className="truncate text-sm">
