@@ -3,6 +3,7 @@ package pdf
 
 import (
 	"bytes"
+	_ "embed"
 	"fmt"
 	"image"
 	"image/color"
@@ -15,6 +16,11 @@ import (
 
 	"github.com/go-pdf/fpdf"
 )
+
+// logoJPG is the company logo shown in the report header.
+//
+//go:embed assets/logo.jpg
+var logoJPG []byte
 
 type Phase struct {
 	Name     string
@@ -117,14 +123,26 @@ func Render(d ReportData) ([]byte, error) {
 	pdf.SetMargins(margin, 28, margin)
 	pdf.SetAutoPageBreak(true, 18)
 
+	logoOpt := fpdf.ImageOptions{ImageType: "JPG", ReadDpi: false}
+	logoOK := registerSafely(pdf, "logo", logoOpt, logoJPG) != nil && pdf.Ok()
+
 	pdf.SetHeaderFunc(func() {
 		pdf.SetFillColor(br, bg, bb)
 		pdf.Rect(0, 0, pageW, 18, "F")
+		nameX := margin
+		if logoOK {
+			// The logo has a white background, so it sits on a small white tile on the coloured band.
+			pdf.SetFillColor(255, 255, 255)
+			pdf.RoundedRect(margin, 2, 14.5, 14, 1.5, "1234", "F")
+			pdf.ImageOptions("logo", margin+0.6, 2.4, 13.3, 13.2, false, logoOpt, 0, "")
+			nameX = margin + 17
+		}
 		pdf.SetTextColor(255, 255, 255)
 		pdf.SetFont("Helvetica", "B", 13)
-		pdf.SetXY(margin, 5)
+		pdf.SetXY(nameX, 5)
 		pdf.CellFormat(contentW/2, 8, tr(d.CompanyName), "", 0, "L", false, 0, "")
 		pdf.SetFont("Helvetica", "", 9)
+		pdf.SetXY(margin+contentW/2, 5)
 		pdf.CellFormat(contentW/2, 8, tr(d.Tagline), "", 0, "R", false, 0, "")
 		pdf.SetTextColor(30, 41, 59)
 		pdf.SetY(26)

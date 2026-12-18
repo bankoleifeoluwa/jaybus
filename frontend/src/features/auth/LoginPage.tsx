@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { api, errorMessage } from "@/lib/api";
 import type { Settings } from "@/lib/types";
+import { BrandLogo } from "@/components/common/BrandLogo";
 import { useAuth } from "./auth";
 
 export const loginSchema = z.object({
@@ -41,8 +42,8 @@ export function LoginPage() {
     <div className="grid min-h-full lg:grid-cols-2">
       <div className="hidden flex-col justify-between bg-slate-900 p-10 text-slate-200 lg:flex">
         <div className="flex items-center gap-2 text-white">
-          <div className="grid h-8 w-8 place-items-center rounded-md bg-primary font-bold">{brand.data?.company_name?.[0] ?? "P"}</div>
-          <span className="font-semibold">{brand.data?.company_name ?? "Project Delivery"}</span>
+          <BrandLogo name={brand.data?.company_name} className="h-12 w-12" />
+          <span className="text-lg font-semibold">{brand.data?.company_name ?? "Jaybus"}</span>
         </div>
         <div>
           <p className="text-2xl font-semibold leading-snug text-white">Plan, execute and report on every project — with clients seeing exactly what you choose to share.</p>

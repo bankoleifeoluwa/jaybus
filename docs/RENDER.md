@@ -89,8 +89,8 @@ password — because the server refuses to start with unsafe or incomplete produ
 2. **Settings → Account → Change password** (or keep the strong one), then in Render delete the
    `BOOTSTRAP_ADMIN_PASSWORD` variable. The bootstrap only creates an admin while the database has no users, so
    leaving it is harmless but it is best not to keep a password in the environment.
-3. **Settings → System:** set the company name, tagline and brand colour (used in the app, client portal and PDF
-   reports).
+3. **Settings → System:** the company name is already **Jaybus** and the Jaybus logo is built in (sidebar, sign-in page,
+   client portal, browser tab and PDF reports). Adjust the tagline and brand colour here if you like.
 4. **Team:** create project managers and staff.
 
 The production database starts **empty** — demo data is never loaded in production.

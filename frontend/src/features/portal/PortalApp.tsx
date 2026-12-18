@@ -12,6 +12,7 @@ import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui
 import { EmptyState, LoadingBlock, ProgressBar, StatusBadge } from "@/components/common";
 import { fmtBytes, fmtDate, fmtDateTime, fmtMoney, fmtPct, fmtRelative } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { BrandLogo } from "@/components/common/BrandLogo";
 
 // ---- Public DTO types (mirror service/portal.go) ----
 interface Perms { overview: boolean; schedule: boolean; milestones: boolean; updates: boolean; documents: boolean; photos: boolean; reports: boolean; budget: boolean; approve: boolean }
@@ -80,7 +81,7 @@ export default function PortalApp() {
     <div className="min-h-full bg-[#f6f7f9]">
       <header className="border-b bg-white">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
-          <div className="grid h-8 w-8 place-items-center rounded-md text-sm font-bold text-white" style={{ background: brand }}>{d.company.company_name[0]}</div>
+          <BrandLogo name={d.company.company_name} className="h-11 w-11 p-0" />
           <div className="min-w-0 flex-1 leading-tight">
             <div className="truncate text-sm font-semibold">{d.company.company_name}</div>
             <div className="truncate text-xs text-muted-foreground">Client project portal</div>

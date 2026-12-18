@@ -104,7 +104,7 @@ func Run(ctx context.Context, svc *service.Services, log *slog.Logger) (err erro
 	PM1 := models.Actor{ID: pm1.ID, Name: pm1.FullName, Role: pm1.Role}
 	PM2 := models.Actor{ID: pm2.ID, Name: pm2.FullName, Role: pm2.Role}
 
-	if _, err := svc.Settings.Update(ctx, A, map[string]json.RawMessage{"company_name": json.RawMessage(`"Demo Engineering Ltd"`),
+	if _, err := svc.Settings.Update(ctx, A, map[string]json.RawMessage{"company_name": json.RawMessage(`"Jaybus"`),
 		"company_tagline": json.RawMessage(`"Project Delivery Portal (demo data)"`)}); err != nil {
 		return err
 	}

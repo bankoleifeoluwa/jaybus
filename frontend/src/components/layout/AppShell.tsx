@@ -10,6 +10,7 @@ import { api, request } from "@/lib/api";
 import { fmtRelative, ROLE_LABEL } from "@/lib/format";
 import type { Notification, Role, Settings as S } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { BrandLogo } from "@/components/common/BrandLogo";
 
 const NAV: { to: string; label: string; icon: React.ElementType; roles?: Role[] }[] = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -92,9 +93,9 @@ export function AppShell() {
   const sidebar = (
     <nav className="flex h-full flex-col bg-sidebar text-sidebar-foreground" aria-label="Main">
       <Link to="/" className="flex h-14 items-center gap-2.5 px-5 text-white">
-        <div className="grid h-7 w-7 place-items-center rounded-md bg-primary text-sm font-bold">{brand.data?.company_name?.[0] ?? "P"}</div>
+        <BrandLogo name={brand.data?.company_name} className="h-9 w-9" />
         <div className="min-w-0 leading-tight">
-          <div className="truncate text-sm font-semibold">{brand.data?.company_name ?? "Project Delivery"}</div>
+          <div className="truncate text-sm font-semibold">{brand.data?.company_name ?? "Jaybus"}</div>
           <div className="truncate text-[11px] text-slate-400">Project delivery</div>
         </div>
       </Link>

@@ -116,6 +116,12 @@ fpdf panic on malformed PNG (images now normalised via Go decoders); chart entry
   emails (so none pile up or are falsely marked as sent), in-app notifications and the portal are unaffected, and
   `GET /settings/public` returns `email_enabled` so the UI can say emails will not be sent. Dev uses Mailpit
   (`SMTP_HOST=localhost`).
+* **Branding: Jaybus.** The default company name is "Jaybus" (migration 000003 renames the original placeholder on
+  existing databases and never overwrites a name set in Settings). The logo is a built-in asset, not an upload:
+  `frontend/src/assets/jaybus-logo.jpg` (sidebar, sign-in page, client portal via `BrandLogo`),
+  `frontend/public/favicon.png`, and `backend/internal/pdf/assets/logo.jpg` (embedded in PDF report headers).
+  To change the logo, replace those three files. The source image is small (137x141); a larger or transparent
+  version would look sharper.
 * **Redis not used.** Rate limiting is in-process (documented limitation for multi-instance).
 
 ## Outstanding work / recommended next steps

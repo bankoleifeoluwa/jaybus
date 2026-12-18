@@ -54,7 +54,7 @@ func (s *SettingsService) Load(ctx context.Context, q database.DBTX) (*Settings,
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	st := &Settings{CompanyName: "Company", BrandColor: "#1d4ed8", PortalPollSeconds: 45, PMCanCreateProjects: true, SignificantProgressThreshold: 10, MaxProgressAdjustment: 20}
+	st := &Settings{CompanyName: "Jaybus", BrandColor: "#1d4ed8", PortalPollSeconds: 45, PMCanCreateProjects: true, SignificantProgressThreshold: 10, MaxProgressAdjustment: 20}
 	get := func(k string, dst any) {
 		if raw, ok := m[k]; ok {
 			_ = json.Unmarshal(raw, dst)

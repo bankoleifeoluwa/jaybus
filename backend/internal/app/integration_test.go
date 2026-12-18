@@ -986,3 +986,41 @@ func TestBootstrapAdmin(t *testing.T) {
 		t.Fatalf("second run must do nothing: created=%v err=%v users=%d", created, err, count())
 	}
 }
+
+func TestDefaultCompanyNameIsJaybusAndCustomNamesSurviveMigration(t *testing.T) {
+	e := setup(t)
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	name := func() string {
+		return str(e.client().must(200, "GET", "/api/v1/settings/public", nil).data(), "company_name")
+	}
+	if name() != "Jaybus" {
+		t.Fatalf("a new installation should be called Jaybus, got %q", name())
+	}
+
+	// A name chosen in Settings is never overwritten when the rename migration is re-applied.
+	admin := e.login("admin@test.local", "AdminPass123")
+	admin.must(200, "PATCH", "/api/v1/settings", map[string]any{"company_name": "Acme Corp"})
+	if _, err := database.Migrate(dsn, "down"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.Migrate(dsn, "up"); err != nil {
+		t.Fatal(err)
+	}
+	if name() != "Acme Corp" {
+		t.Fatalf("a custom company name must survive the migration, got %q", name())
+	}
+
+	// The original placeholder (an existing deployment that never renamed itself) becomes Jaybus.
+	if _, err := database.Migrate(dsn, "down"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(context.Background(), `UPDATE system_settings SET value = '"Your Company Ltd"'::jsonb WHERE key = 'company_name'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.Migrate(dsn, "up"); err != nil {
+		t.Fatal(err)
+	}
+	if name() != "Jaybus" {
+		t.Fatalf("the placeholder name should become Jaybus, got %q", name())
+	}
+}
