@@ -30,3 +30,11 @@ export function useAction<TVars, TRes = unknown>(fn: (v: TVars) => Promise<TRes>
     },
   });
 }
+
+/** Whether the server can send email (SMTP configured). Assumed on until known, so notices do not flash. */
+export function useEmailEnabled(): boolean {
+  const q = useQuery({ queryKey: ["public-settings"], queryFn: () => api.get<{ email_enabled?: boolean }>("/settings/public"), staleTime: 10 * 60_000 });
+  return q.data?.email_enabled !== false;
+}
+
+export const EMAIL_OFF_NOTICE = "Email sending is not set up on this server yet, so emails will not be sent. In-app notifications and the client portal still work.";

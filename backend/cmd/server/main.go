@@ -107,7 +107,7 @@ func main() {
 	if cfg.SMTPHost != "" {
 		m = &mailer.SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword, From: cfg.SMTPFrom}
 	} else {
-		log.Warn("SMTP_HOST not set: emails will be written to the log instead of being sent")
+		log.Info("email is not configured (SMTP_HOST unset): no emails will be sent; in-app notifications and the client portal are unaffected")
 	}
 	if cfg.RunWorkers {
 		w := &worker.Worker{DB: pool, Svc: svc, Mailer: m, Log: log}

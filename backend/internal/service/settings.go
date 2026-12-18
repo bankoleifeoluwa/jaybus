@@ -32,6 +32,8 @@ type PublicSettings struct {
 	CompanyTagline    string `json:"company_tagline"`
 	BrandColor        string `json:"brand_color"`
 	PortalPollSeconds int    `json:"portal_poll_seconds"`
+	// EmailEnabled is false when no SMTP server is configured, so the UI can say emails will not be sent.
+	EmailEnabled bool `json:"email_enabled"`
 }
 
 func (s *SettingsService) Load(ctx context.Context, q database.DBTX) (*Settings, error) {
@@ -75,7 +77,7 @@ func (s *SettingsService) Public(ctx context.Context) (*PublicSettings, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &PublicSettings{CompanyName: st.CompanyName, CompanyTagline: st.CompanyTagline, BrandColor: st.BrandColor, PortalPollSeconds: st.PortalPollSeconds}, nil
+	return &PublicSettings{CompanyName: st.CompanyName, CompanyTagline: st.CompanyTagline, BrandColor: st.BrandColor, PortalPollSeconds: st.PortalPollSeconds, EmailEnabled: s.Cfg.EmailEnabled()}, nil
 }
 
 var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)

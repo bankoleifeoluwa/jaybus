@@ -11,16 +11,16 @@ import (
 )
 
 type Config struct {
-	Env             string
-	HTTPAddr        string
-	DatabaseURL     string
-	SessionSecret   string
-	CookieSecure    bool
-	TrustProxy      bool
+	Env           string
+	HTTPAddr      string
+	DatabaseURL   string
+	SessionSecret string
+	CookieSecure  bool
+	TrustProxy    bool
 	// TrustProxyHops is how many trusted proxies append to X-Forwarded-For; the client IP is the Nth entry from the right.
 	TrustProxyHops int
 	// WebDir, when set, makes the server also serve the built web app (single-container deployments such as Render).
-	WebDir string
+	WebDir          string
 	CORSOrigins     []string
 	PublicBaseURL   string
 	MigrateOnStart  bool
@@ -58,6 +58,10 @@ type Config struct {
 }
 
 func (c *Config) IsProduction() bool { return c.Env == "production" }
+
+// EmailEnabled reports whether outbound email is configured. Email is optional: without SMTP_HOST no emails are
+// queued or sent; in-app notifications and the client portal keep working.
+func (c *Config) EmailEnabled() bool { return strings.TrimSpace(c.SMTPHost) != "" }
 
 // Load reads configuration from the environment and validates it.
 func Load() (*Config, error) {

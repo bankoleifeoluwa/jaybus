@@ -12,8 +12,8 @@ object storage. Everything is configured through environment variables — nothi
 
 > **Verification status.** The container image was built and run locally exactly as Render runs it (empty database,
 > `PORT`, `RENDER_EXTERNAL_URL`, production mode, bootstrap admin, health check, sign-in in a browser) and all tests
-> pass. It has **not** been run on Render itself, against Cloudflare R2, or against a real SMTP provider — the first
-> deployment is where those are confirmed. The checklist in step 5 does that.
+> pass. It has **not** been run on Render itself or against Cloudflare R2 — the first deployment is where those are
+> confirmed. The checklist in step 5 does that. **Email is optional** and is not needed for the first deployment.
 
 ## What you need
 
@@ -22,7 +22,7 @@ object storage. Everything is configured through environment variables — nothi
 | GitHub account | Render deploys from a Git repository. A **private** repository is fine. |
 | Render account | With a payment method (see "Plans and cost"). |
 | S3-compatible bucket | Recommended: **Cloudflare R2** (generous free tier, no download fees). Backblaze B2 and AWS S3 also work. |
-| SMTP account | For client/employee emails: Brevo, Postmark, Mailgun, Amazon SES, … Needs host, port 587, username, password, and a verified sender address. Optional — without it emails are only written to the log. |
+| SMTP account | **Optional — skip it for now.** Only needed to send emails (see "Turning on email later"). |
 | Custom domain (optional) | e.g. `projects.yourcompany.com`. Without one you get `https://<name>.onrender.com`. |
 
 ## Plans and cost
@@ -30,12 +30,12 @@ object storage. Everything is configured through environment variables — nothi
 `render.yaml` uses **paid** plans on purpose:
 
 * **Web service `0.5c-512mb`.** A free web service sleeps after 15 minutes without traffic, which stops the
-  background workers (emails, overdue-milestone checks, delayed-project flags), makes the first visit slow, and cannot
-  use outbound SMTP ports 587/465.
+  background workers (overdue-milestone checks, delayed-project flags, email delivery), makes the first visit slow,
+  and cannot use outbound SMTP ports 587/465.
 * **Database `0.1c-256mb`.** A free Render database is deleted 30 days after creation (after a 14-day grace period).
 
-To trial it for free, change both `plan:` lines to `free` — expect sleeping, no email delivery, and a database that
-disappears after 30 days. Check Render's pricing page for current prices.
+To trial it for free, change both `plan:` lines to `free` — expect sleeping and a database that disappears after
+30 days. Check Render's pricing page for current prices.
 
 ## Step 1 — Put the code on GitHub
 
@@ -74,7 +74,8 @@ every download is a short-lived signed link issued after a permission check.
 | `BOOTSTRAP_ADMIN_EMAIL` | Your email — becomes the first administrator |
 | `BOOTSTRAP_ADMIN_PASSWORD` | A strong temporary password (10+ chars, upper, lower, digit) |
 | `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_REGION` | From step 2 |
-| `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | From your email provider; `SMTP_FROM` like `Project Delivery <projects@yourcompany.com>` |
+
+Email settings are **not** requested — see "Turning on email later".
 
 `SESSION_SECRET` is generated for you. `DATABASE_URL` is wired to the database automatically. If a prompt is left
 empty you can add it later under the service's **Environment** tab (a redeploy follows).
@@ -103,8 +104,8 @@ Work through this once; it confirms the pieces that could not be tested before d
 - [ ] You can sign in, and creating a client (with a contact person) and a project works.
 - [ ] **Storage:** upload a document and a photo in a project's **Documents** tab, then download/preview it. If this
       fails, re-check the `S3_*` values and that the keys can read and write the bucket.
-- [ ] **Email:** create a client link with a notification email address, publish a project update, and confirm the
-      email arrives. Failures are retried automatically; see Logs.
+- [ ] **Email (only if you turned it on):** create a client link with a notification email address, publish a
+      project update, and confirm the email arrives. Failures are retried automatically; see Logs.
 - [ ] **Client portal:** create a client link (Client sharing tab), open it in a private window, then revoke it and
       confirm it stops working.
 - [ ] **Client IP address** (rate limiting and audit accuracy): open **Audit log**, find your `auth.login` entry,
@@ -112,6 +113,29 @@ Work through this once; it confirms the pieces that could not be tested before d
       Render-internal or CDN address (the same value for everyone), set `TRUST_PROXY_HOPS` to `2` and redeploy, and
       check again. A too-low value is safe (users share one limit bucket); never set it higher than the real number of
       proxies, or a visitor could spoof their address.
+
+## Turning on email later
+
+Email is **off until you set `SMTP_HOST`**. While it is off:
+
+* no emails are queued or sent — nothing piles up to be sent later;
+* **in-app notifications** (the bell and the Notifications page) work as normal;
+* the **client portal** still updates automatically every 30–60 seconds, and clients can still approve milestones;
+* the app shows a notice wherever email would matter (Settings → Notifications, and the client link form), and
+  greys out the per-person email options.
+
+To enable it, create an account with an SMTP provider (Brevo, Postmark, Mailgun, Amazon SES, …), verify a sender
+address, then in Render open the service → **Environment** and add:
+
+| Variable | Example |
+|---|---|
+| `SMTP_HOST` | `smtp.yourprovider.com` |
+| `SMTP_PORT` | `587` |
+| `SMTP_USERNAME` / `SMTP_PASSWORD` | from the provider |
+| `SMTP_FROM` | `Project Delivery <projects@yourcompany.com>` |
+
+Save; Render redeploys. Only events that happen **after** that are emailed (earlier ones are not sent
+retroactively). Outbound SMTP requires a paid Render instance.
 
 ## Custom domain
 
@@ -151,7 +175,7 @@ compatible with additive changes, but check the release before rolling back acro
 | Health check never passes | Check Logs for database errors. Make sure the web service and database are in the same region. |
 | `/readyz` says storage unavailable | Wrong `S3_ENDPOINT`/keys/bucket, or the keys lack access to that bucket. |
 | Uploads fail but everything else works | Storage keys lack write permission, or the file is over `MAX_UPLOAD_MB`. |
-| Emails not arriving | Free plan (SMTP blocked) — use a paid instance; wrong SMTP credentials; unverified sender address. Check Logs and the `email_deliveries` table. |
+| Emails not arriving | Email is off unless `SMTP_HOST` is set (the app says so in Settings → Notifications). If it is set: free plan (SMTP blocked) — use a paid instance; wrong credentials; unverified sender address. Check Logs and the `email_deliveries` table. |
 | Everyone gets "Too many requests" on login | Client IP is read from the wrong proxy hop — see the client IP check in step 5. |
 | Images don't show in the app but downloads work | The signed-URL host isn't allowed by the page's content-security policy. It is derived from `S3_ENDPOINT`; make sure that value is the host actually used in signed links. |
 | Signed in, but each page reload logs you out | `COOKIE_SECURE` must stay on (default in production) and the site must be opened over `https://`. |
@@ -169,4 +193,4 @@ compatible with additive changes, but check the release before rolling back acro
 | `PUBLIC_BASE_URL` | You (optional) | Custom domain |
 | `BOOTSTRAP_ADMIN_*` | You | First administrator |
 | `S3_*` | You | Object storage |
-| `SMTP_*` | You | Email |
+| `SMTP_*` | You (optional) | Email — off unless `SMTP_HOST` is set |

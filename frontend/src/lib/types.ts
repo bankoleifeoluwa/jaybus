@@ -403,6 +403,7 @@ export interface Settings {
   company_tagline: string;
   brand_color: string;
   portal_poll_seconds: number;
+  email_enabled?: boolean;
   pm_can_create_projects: boolean;
   significant_progress_threshold: number;
   max_progress_adjustment: number;

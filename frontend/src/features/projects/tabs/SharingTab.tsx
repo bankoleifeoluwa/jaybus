@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Ban, Check, Copy, History, KeyRound, Link2, Plus, RefreshCw, Settings2, ShieldCheck } from "lucide-react";
 import { api } from "@/lib/api";
 import type { AccessLog, ShareLink } from "@/lib/types";
-import { useAction } from "@/lib/hooks";
+import { EMAIL_OFF_NOTICE, useAction, useEmailEnabled } from "@/lib/hooks";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/input";
@@ -43,6 +43,7 @@ function LinkDialog({ open, onOpenChange, projectId, link, onCreated }: { open: 
   const [password, setPassword] = useState("");
   const [clearPassword, setClearPassword] = useState(false);
   const [expires, setExpires] = useState("");
+  const emailEnabled = useEmailEnabled();
   useEffect(() => {
     if (!open) return;
     setV(link ? { ...link } : DEFAULTS);
@@ -84,6 +85,7 @@ function LinkDialog({ open, onOpenChange, projectId, link, onCreated }: { open: 
             <Field label="Notification email (optional)" htmlFor="l-email" hint="Receives emails for the events selected below.">
               <Input id="l-email" type="email" value={v.notify_email ?? ""} onChange={(e) => setV((s) => ({ ...s, notify_email: e.target.value }))} />
             </Field>
+            {!emailEnabled && <p role="status" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">{EMAIL_OFF_NOTICE}</p>}
             {v.notify_email && (
               <div className="divide-y rounded-lg border px-3">
                 {NOTIFY.map(([k, label]) => <SwitchRow key={k} id={"n-" + k} label={label} checked={!!v[k]} onCheckedChange={set(k)} />)}

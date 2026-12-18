@@ -111,7 +111,11 @@ fpdf panic on malformed PNG (images now normalised via Go decoders); chart entry
   to `RENDER_EXTERNAL_URL`, creates the first admin from `BOOTSTRAP_ADMIN_*` only while no users exist, and trusts a
   configurable number of proxy hops (`TRUST_PROXY_HOPS`, the Nth `X-Forwarded-For` entry from the right).
   Render's client-IP header layout is not documented, so the hop count must be confirmed after the first deploy
-  (docs/RENDER.md, step 5). Not yet exercised against real Render, Cloudflare R2 or an SMTP provider.
+  (docs/RENDER.md, step 5). Not yet exercised against real Render or Cloudflare R2.
+* **Email is optional**, off until `SMTP_HOST` is set (`Config.EmailEnabled`). When off, the dispatcher queues no
+  emails (so none pile up or are falsely marked as sent), in-app notifications and the portal are unaffected, and
+  `GET /settings/public` returns `email_enabled` so the UI can say emails will not be sent. Dev uses Mailpit
+  (`SMTP_HOST=localhost`).
 * **Redis not used.** Rate limiting is in-process (documented limitation for multi-instance).
 
 ## Outstanding work / recommended next steps

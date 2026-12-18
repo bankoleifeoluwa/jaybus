@@ -134,7 +134,7 @@ func (d *dispatcher) notifyUser(ctx context.Context, userID uuid.UUID, typ, titl
 			return err
 		}
 	}
-	if email && u.Email != "" {
+	if email && u.Email != "" && d.s.Cfg.EmailEnabled() {
 		link := d.s.Cfg.PublicBaseURL
 		if d.evt.ProjectID != nil {
 			link += "/projects/" + d.evt.ProjectID.String()
@@ -181,8 +181,8 @@ func (d *dispatcher) notifyAdmins(ctx context.Context, typ, title, body string) 
 
 // emailClients queues an email to every active share link whose recipient opted into this category.
 func (d *dispatcher) emailClients(ctx context.Context, wants func(l *models.ShareLink) bool, subject, body string) error {
-	if d.evt.ProjectID == nil {
-		return nil
+	if d.evt.ProjectID == nil || !d.s.Cfg.EmailEnabled() {
+		return nil // email not configured: nothing is queued (clients still see changes in the portal)
 	}
 	links, err := repository.ActiveNotifyLinks(ctx, d.tx, *d.evt.ProjectID)
 	if err != nil {

@@ -73,14 +73,7 @@ services:
       - key: MAX_UPLOAD_MB
         value: "25"
 
-      # --- Email (SMTP on port 587 works on paid Render instances) ---
-      - key: SMTP_HOST
-        sync: false                # leave empty to log emails instead of sending them
-      - key: SMTP_PORT
-        value: "587"
-      - key: SMTP_USERNAME
-        sync: false
-      - key: SMTP_PASSWORD
-        sync: false
-      - key: SMTP_FROM
-        sync: false                # e.g. Project Delivery <projects@yourcompany.com>
+      # --- Email is OPTIONAL and off by default: nothing to configure to get started. ---
+      # Without SMTP_HOST the app sends no emails (in-app notifications and the client portal work as normal).
+      # To turn it on later, add SMTP_HOST, SMTP_PORT (587), SMTP_USERNAME, SMTP_PASSWORD and SMTP_FROM under the
+      # service's Environment tab. Outbound SMTP needs a paid Render instance. See docs/RENDER.md.

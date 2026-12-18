@@ -5,7 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { api } from "@/lib/api";
 import type { Settings } from "@/lib/types";
-import { useAction } from "@/lib/hooks";
+import { EMAIL_OFF_NOTICE, useAction, useEmailEnabled } from "@/lib/hooks";
 import { useAuth } from "@/features/auth/auth";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
@@ -50,9 +50,10 @@ function Account() {
   );
 }
 
-function NotificationPrefs() {
+export function NotificationPrefs() {
   const q = useQuery({ queryKey: ["notification-prefs"], queryFn: () => api.get<{ type: string; in_app: boolean; email: boolean }[]>("/notifications/preferences") });
   const [prefs, setPrefs] = useState<{ type: string; in_app: boolean; email: boolean }[]>([]);
+  const emailEnabled = useEmailEnabled();
   useEffect(() => { if (q.data) setPrefs(q.data); }, [q.data]);
   const save = useAction(() => api.put("/notifications/preferences", prefs), { success: "Preferences saved", invalidate: [["notification-prefs"]] });
   const set = (i: number, k: "in_app" | "email", v: boolean) => setPrefs((p) => p.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
@@ -63,6 +64,7 @@ function NotificationPrefs() {
         <Button size="sm" loading={save.isPending} onClick={() => save.mutate(undefined)}>Save</Button>
       </CardHeader>
       <CardContent>
+        {!emailEnabled && <p role="status" className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{EMAIL_OFF_NOTICE}</p>}
         <QueryState q={q}>
           {() => (
             <table className="w-full text-sm">
@@ -72,7 +74,7 @@ function NotificationPrefs() {
                   <tr key={p.type}>
                     <td className="py-2.5">{humanize(p.type)}</td>
                     <td className="py-2.5 text-center"><Switch aria-label={`${humanize(p.type)} in app`} checked={p.in_app} onCheckedChange={(v) => set(i, "in_app", v)} /></td>
-                    <td className="py-2.5 text-center"><Switch aria-label={`${humanize(p.type)} email`} checked={p.email} onCheckedChange={(v) => set(i, "email", v)} /></td>
+                    <td className="py-2.5 text-center"><Switch aria-label={`${humanize(p.type)} email`} checked={emailEnabled && p.email} disabled={!emailEnabled} onCheckedChange={(v) => set(i, "email", v)} /></td>
                   </tr>
                 ))}
               </tbody>

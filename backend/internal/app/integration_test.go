@@ -76,7 +76,9 @@ func resetDB(t *testing.T, dsn string) {
 	}
 }
 
-func setup(t *testing.T) *env {
+// setup builds the full stack on a fresh database. Email is enabled by default (a capturing mailer is injected);
+// pass a mutator to change the configuration, e.g. to simulate a deployment without an SMTP server.
+func setup(t *testing.T, mods ...func(*config.Config)) *env {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
@@ -93,7 +95,10 @@ func setup(t *testing.T) *env {
 	}
 	cfg := &config.Config{Env: "test", DatabaseURL: dsn, SessionSecret: "test-secret-0123456789abcdef0123456789", PublicBaseURL: "https://projects.example.test",
 		MaxUploadBytes: 5 << 20, EmployeeIdleTTL: time.Hour, EmployeeMaxTTL: 24 * time.Hour, PortalTTL: time.Hour,
-		RateAPI: 100000, RateLogin: 1000, RateExchange: 1000}
+		RateAPI: 100000, RateLogin: 1000, RateExchange: 1000, SMTPHost: "smtp.test.invalid"}
+	for _, m := range mods {
+		m(cfg)
+	}
 	log := slog.New(slog.NewTextHandler(testLogWriter(), &slog.HandlerOptions{Level: slog.LevelError}))
 	store := storage.NewMemory()
 	svc := service.New(&service.Deps{DB: pool, Cfg: cfg, Store: store, Log: log, Hasher: security.NewHasher(cfg.SessionSecret), Clock: time.Now})
@@ -903,5 +908,49 @@ func TestClientContacts(t *testing.T) {
 	// Staff cannot see client contact details.
 	if r := w.staff.req("GET", "/api/v1/clients/"+id, nil); r.Status != 403 {
 		t.Fatalf("staff client access: %d", r.Status)
+	}
+}
+
+// Email is optional: with no SMTP server configured nothing is queued, but in-app notifications still work and the
+// UI is told that email is off.
+func TestEmailIsOptional(t *testing.T) {
+	e := setup(t, func(c *config.Config) { c.SMTPHost = "" })
+	w := e.world()
+	ctx := context.Background()
+	base := "/api/v1/projects/" + w.projectID
+
+	if r := e.client().must(200, "GET", "/api/v1/settings/public", nil); r.data()["email_enabled"] != false {
+		t.Fatalf("public settings should report email as disabled: %s", r.Raw)
+	}
+
+	// Staff opt in to email, a client link asks for notification emails, and events happen.
+	w.staff.must(200, "PUT", "/api/v1/notifications/preferences", []map[string]any{{"type": "TASK_ASSIGNED", "in_app": true, "email": true}})
+	ph := str(w.pm.must(201, "POST", base+"/phases", map[string]any{"name": "Main"}).data(), "id")
+	w.pm.must(201, "POST", base+"/tasks", map[string]any{"phase_id": ph, "title": "Dig", "assignee_id": w.staffID, "start_date": "2026-01-05", "due_date": "2026-01-20"})
+	w.pm.must(201, "POST", base+"/share-links", map[string]any{"notify_email": "client@acme.example"})
+	w.pm.must(201, "POST", base+"/updates", map[string]any{"title": "Weekly", "period_start": "2026-01-01", "period_end": "2026-01-07", "client_visible": true, "publish": true})
+
+	if _, err := e.wk.ProcessOutbox(ctx, 200); err != nil {
+		t.Fatal(err)
+	}
+	var queued, pending int
+	_ = e.pool.QueryRow(ctx, `SELECT count(*) FROM email_deliveries`).Scan(&queued)
+	_ = e.pool.QueryRow(ctx, `SELECT count(*) FROM outbox_events WHERE status <> 'DONE'`).Scan(&pending)
+	if queued != 0 {
+		t.Fatalf("no emails may be queued without an SMTP server, got %d", queued)
+	}
+	if pending != 0 {
+		t.Fatalf("events must still be processed, %d pending", pending)
+	}
+	// In-app notification for the assignee is unaffected.
+	if r := w.staff.must(200, "GET", "/api/v1/notifications", nil); !strings.Contains(string(r.Raw), "New task assigned: Dig") {
+		t.Fatalf("in-app notification missing: %s", r.Raw)
+	}
+}
+
+func TestEmailEnabledReportedWhenConfigured(t *testing.T) {
+	e := setup(t)
+	if r := e.client().must(200, "GET", "/api/v1/settings/public", nil); r.data()["email_enabled"] != true {
+		t.Fatalf("public settings should report email as enabled: %s", r.Raw)
 	}
 }

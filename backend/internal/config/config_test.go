@@ -4,7 +4,7 @@ import "testing"
 
 func setEnv(t *testing.T, kv map[string]string) {
 	t.Helper()
-	for _, k := range []string{"PORT", "HTTP_ADDR", "PUBLIC_BASE_URL", "RENDER_EXTERNAL_URL", "APP_ENV", "COOKIE_SECURE", "S3_CREATE_BUCKET", "TRUST_PROXY_HOPS", "WEB_DIR"} {
+	for _, k := range []string{"PORT", "HTTP_ADDR", "SMTP_HOST", "PUBLIC_BASE_URL", "RENDER_EXTERNAL_URL", "APP_ENV", "COOKIE_SECURE", "S3_CREATE_BUCKET", "TRUST_PROXY_HOPS", "WEB_DIR"} {
 		t.Setenv(k, "")
 	}
 	t.Setenv("DATABASE_URL", "postgres://u:p@h/db")
@@ -51,5 +51,24 @@ func TestProductionStillRejectsUnsafeSettings(t *testing.T) {
 	setEnv(t, map[string]string{"APP_ENV": "production", "PUBLIC_BASE_URL": "https://ok.example.com", "SESSION_SECRET": "short"})
 	if _, err := Load(); err == nil {
 		t.Error("a short session secret must be rejected")
+	}
+}
+
+func TestEmailIsOptionalAndOffUntilSMTPHostIsSet(t *testing.T) {
+	setEnv(t, map[string]string{"APP_ENV": "production", "PUBLIC_BASE_URL": "https://ok.example.com", "SMTP_HOST": ""})
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("production must start without SMTP: %v", err)
+	}
+	if c.EmailEnabled() {
+		t.Error("email must be disabled when SMTP_HOST is empty")
+	}
+	setEnv(t, map[string]string{"APP_ENV": "production", "PUBLIC_BASE_URL": "https://ok.example.com", "SMTP_HOST": "  "})
+	if c, _ := Load(); c.EmailEnabled() {
+		t.Error("a blank SMTP_HOST counts as not configured")
+	}
+	setEnv(t, map[string]string{"APP_ENV": "production", "PUBLIC_BASE_URL": "https://ok.example.com", "SMTP_HOST": "smtp.example.com"})
+	if c, _ := Load(); !c.EmailEnabled() {
+		t.Error("email must be enabled once SMTP_HOST is set")
 	}
 }
